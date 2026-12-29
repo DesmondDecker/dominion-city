@@ -1,9 +1,10 @@
 import { getDB, queueWrite } from './db';
 import { getMember, updateMember } from './members';
 
-export async function loadDepartments() {
+export async function loadDepartments({ onCached } = {}) {
   const db = await getDB();
   const local = await db.getAll('departments');
+  onCached?.(local);
 
   if (navigator.onLine) {
     try {
@@ -13,10 +14,13 @@ export async function loadDepartments() {
       if (res.ok) {
         const fresh = await res.json();
         const tx = db.transaction('departments', 'readwrite');
+        await tx.store.clear();
         for (const d of fresh) await tx.store.put(d);
         await tx.done;
         const stillPending = local.filter((d) => d.pendingSync && String(d._id).startsWith('local-'));
-        return [...stillPending, ...fresh];
+        const result = [...stillPending, ...fresh];
+        onCached?.(result);
+        return result;
       }
     } catch {
       // fall through to local

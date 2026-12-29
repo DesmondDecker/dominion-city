@@ -1,5 +1,10 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
-import { getDB, queueWrite, syncOutbox, getOutboxStatus, DB_NAME } from '../db';
+import { activateSession, clearLocalSession, getDB, queueWrite, syncOutbox, getOutboxStatus, retryFailedOutbox, DB_NAME } from '../db';
+import { loadCallCenterQueue, recordCallInteraction, scheduleMemberFollowUp } from '../callCenter';
+import { loadAttendanceRegistersForDay } from '../attendanceRegisters';
+import { loadMembers } from '../members';
+import { loadBranches } from '../branches';
+import { loadTerritories } from '../territories';
 
 async function resetDB() {
   try {
@@ -18,11 +23,276 @@ async function resetDB() {
 
 beforeEach(async () => {
   await resetDB();
+  localStorage.removeItem('activeSessionIdentity');
   localStorage.setItem('token', 'fake-test-token');
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
   vi.restoreAllMocks();
 });
 
 describe('offline sync engine', () => {
+  test('changing accounts clears cached records and the outbox', async () => {
+    const db = await getDB();
+    await db.put('members', { _id: 'private-member', firstName: 'Private' });
+    await db.add('outbox', {
+      method: 'POST',
+      url: '/api/members',
+      body: { firstName: 'Old account' },
+      createdAt: Date.now(),
+      synced: false,
+      failed: false,
+      sessionId: 'old-user',
+    });
+
+    const oldToken = `header.${btoa(JSON.stringify({ userId: 'old-user' }))}.signature`;
+    const newToken = `header.${btoa(JSON.stringify({ userId: 'new-user' }))}.signature`;
+    await activateSession(oldToken);
+    await activateSession(newToken);
+
+    expect(await db.getAll('members')).toEqual([]);
+    expect(await db.getAll('outbox')).toEqual([]);
+  });
+
+  test('the first identified login clears legacy unscoped cached data', async () => {
+    const db = await getDB();
+    await db.put('members', { _id: 'legacy-member', firstName: 'Legacy' });
+    await db.add('outbox', {
+      method: 'PATCH',
+      url: '/api/members?id=legacy-member',
+      body: { firstName: 'Legacy edit' },
+      createdAt: Date.now(),
+      synced: false,
+      failed: false,
+    });
+
+    const token = `header.${btoa(JSON.stringify({ userId: 'first-user' }))}.signature`;
+    await activateSession(token);
+
+    expect(await db.getAll('members')).toEqual([]);
+    expect(await db.getAll('outbox')).toEqual([]);
+  });
+
+  test('cached territories are available before the online refresh completes', async () => {
+    const db = await getDB();
+    await db.put('territories', { _id: 'cached-territory', name: 'Cached territory' });
+    let resolveFetch;
+    global.fetch = vi.fn(() => new Promise((resolve) => {
+      resolveFetch = resolve;
+    }));
+    const onCached = vi.fn();
+
+    const loadPromise = loadTerritories({ onCached });
+    await vi.waitFor(() => {
+      expect(onCached).toHaveBeenCalledWith([{ _id: 'cached-territory', name: 'Cached territory' }]);
+    });
+    expect(global.fetch).toHaveBeenCalledOnce();
+
+    resolveFetch({ ok: true, json: async () => [{ _id: 'fresh-territory', name: 'Fresh territory' }] });
+    await expect(loadPromise).resolves.toEqual([{ _id: 'fresh-territory', name: 'Fresh territory' }]);
+    expect((await db.get('territories', 'fresh-territory')).name).toBe('Fresh territory');
+  });
+
+  test('cached branches are shown before the online refresh completes', async () => {
+    const db = await getDB();
+    await db.put('branches', { _id: 'cached-branch', name: 'Cached branch' });
+    let resolveFetch;
+    global.fetch = vi.fn(() => new Promise((resolve) => {
+      resolveFetch = resolve;
+    }));
+    const onCached = vi.fn();
+
+    const loadPromise = loadBranches({ onCached });
+    await vi.waitFor(() => {
+      expect(onCached).toHaveBeenCalledWith([{ _id: 'cached-branch', name: 'Cached branch' }]);
+    });
+    expect(global.fetch).toHaveBeenCalledOnce();
+
+    resolveFetch({
+      ok: true,
+      json: async () => [{ _id: 'fresh-branch', name: 'Fresh branch' }],
+    });
+    await expect(loadPromise).resolves.toEqual([{ _id: 'fresh-branch', name: 'Fresh branch' }]);
+    expect((await db.get('branches', 'fresh-branch')).name).toBe('Fresh branch');
+  });
+
+  test('a cached branch roster renders before its online refresh completes', async () => {
+    const db = await getDB();
+    await db.put('members', {
+      _id: 'cached-member',
+      branch: 'cached-branch',
+      firstName: 'Cached',
+      lastName: 'Member',
+      status: 'member',
+    });
+    let resolveFetch;
+    global.fetch = vi.fn(() => new Promise((resolve) => {
+      resolveFetch = resolve;
+    }));
+
+    await expect(loadMembers({ branchId: 'cached-branch' })).resolves.toMatchObject([
+      { _id: 'cached-member', firstName: 'Cached' },
+    ]);
+    expect(global.fetch).toHaveBeenCalledOnce();
+
+    resolveFetch({
+      ok: true,
+      json: async () => [{
+        _id: 'cached-member',
+        branch: 'cached-branch',
+        firstName: 'Updated',
+        lastName: 'Member',
+        status: 'member',
+      }],
+    });
+    await vi.waitFor(async () => {
+      expect((await db.get('members', 'cached-member')).firstName).toBe('Updated');
+    });
+  });
+
+  test('today’s attendance summaries are limited to the requested branch and date offline', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    const db = await getDB();
+    await db.put('attendanceRegisters', {
+      _id: 'register-today',
+      branch: 'branch-today',
+      serviceDate: '2026-12-01',
+      serviceName: 'Sunday Service',
+      serviceTime: '09:00',
+      status: 'draft',
+      attendance: [],
+    });
+    await db.put('attendanceRegisters', {
+      _id: 'register-other-branch',
+      branch: 'branch-other',
+      serviceDate: '2026-12-01',
+    });
+    await db.put('attendanceRegisters', {
+      _id: 'register-other-date',
+      branch: 'branch-today',
+      serviceDate: '2026-11-30',
+    });
+
+    await expect(loadAttendanceRegistersForDay('branch-today', '2026-12-01')).resolves.toMatchObject([
+      { _id: 'register-today', serviceName: 'Sunday Service' },
+    ]);
+  });
+
+  test('retryFailedOutbox retries failed writes and updates their status', async () => {
+    const db = await getDB();
+    const id = await db.add('outbox', {
+      method: 'POST',
+      url: '/api/test-retry',
+      body: { value: 'retry' },
+      createdAt: Date.now(),
+      synced: false,
+      failed: true,
+    });
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    });
+
+    await expect(retryFailedOutbox()).resolves.toEqual({ pending: 0, failed: 0 });
+    expect(await db.get('outbox', id)).toMatchObject({ synced: true, failed: false });
+    expect(global.fetch).toHaveBeenCalledOnce();
+  });
+
+  test('retryFailedOutbox keeps a write marked failed when the server rejects it again', async () => {
+    const db = await getDB();
+    const id = await db.add('outbox', {
+      method: 'POST',
+      url: '/api/test-retry',
+      body: { value: 'invalid' },
+      createdAt: Date.now(),
+      synced: false,
+      failed: true,
+    });
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+    });
+
+    await expect(retryFailedOutbox()).resolves.toEqual({ pending: 0, failed: 1 });
+    expect(await db.get('outbox', id)).toMatchObject({ synced: false, failed: true });
+  });
+
+  test('offline call center lists at-risk members and keeps call records queued locally', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    const payload = btoa(JSON.stringify({
+      role: 'branch_admin',
+      branches: ['branch-call-center-test'],
+    }));
+    localStorage.setItem('token', `header.${payload}.signature`);
+    const db = await getDB();
+    await db.put('branches', {
+      _id: 'branch-call-center-test',
+      atRiskWeeksThreshold: 4,
+    });
+    await db.put('members', {
+      _id: 'member-call-center-test',
+      branch: 'branch-call-center-test',
+      firstName: 'Grace',
+      lastName: 'Test',
+      phone: '+23270000000',
+      status: 'at-risk',
+    });
+    await db.put('members', {
+      _id: 'member-long-absence-test',
+      branch: 'branch-call-center-test',
+      firstName: 'Absent',
+      lastName: 'Test',
+      status: 'member',
+      lastAttendedAt: new Date(Date.now() - 6 * 7 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+    await db.put('members', {
+      _id: 'member-out-of-scope',
+      branch: 'another-branch',
+      firstName: 'Private',
+      lastName: 'Member',
+      status: 'at-risk',
+    });
+
+    const queue = await loadCallCenterQueue({ branchId: 'branch-call-center-test' });
+    expect(queue.tasks).toHaveLength(2);
+    const memberTask = queue.tasks.find((task) => task.sourceId === 'member-call-center-test');
+    expect(memberTask.reason).toBe('Pastoral check-in');
+
+    const updated = await recordCallInteraction(memberTask, {
+      outcome: 'follow_up',
+      notes: 'Try again next week.',
+      nextFollowUpAt: '2026-12-07',
+    });
+    expect(updated.interactions).toHaveLength(1);
+    expect((await db.get('callCenterTasks', updated.sourceKey)).status).toBe('open');
+    expect((await db.getAll('outbox')).some((entry) => entry.url === '/api/call-center')).toBe(true);
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+  });
+
+  test('a scheduled member follow-up appears locally and is queued for sync', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    const db = await getDB();
+    const member = {
+      _id: 'member-scheduled-test',
+      branch: 'branch-call-center-test',
+      firstName: 'Grace',
+      lastName: 'Test',
+      phone: '+23270000000',
+      status: 'visitor',
+    };
+    const scheduled = await scheduleMemberFollowUp(member, {
+      reason: 'Welcome call',
+      dueAt: '2026-12-10',
+    });
+
+    expect(scheduled).toMatchObject({
+      sourceKey: 'member:member-scheduled-test',
+      reason: 'Welcome call',
+      dueAt: '2026-12-10',
+      status: 'open',
+    });
+    expect((await db.get('callCenterTasks', scheduled.sourceKey)).name).toBe('Grace Test');
+    expect((await db.getAll('outbox')).some((entry) => entry.body?.action === 'schedule')).toBe(true);
+  });
+
   test('a record created offline shows up instantly under its temp id', async () => {
     const db = await getDB();
     const tempId = 'local-abc';

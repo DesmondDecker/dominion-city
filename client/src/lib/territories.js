@@ -1,8 +1,9 @@
 import { getDB, queueWrite } from './db';
 
-export async function loadTerritories() {
+export async function loadTerritories({ onCached } = {}) {
   const db = await getDB();
   const local = await db.getAll('territories');
+  onCached?.(local);
 
   if (navigator.onLine) {
     try {
@@ -12,8 +13,10 @@ export async function loadTerritories() {
       if (res.ok) {
         const fresh = await res.json();
         const tx = db.transaction('territories', 'readwrite');
+        await tx.store.clear();
         for (const t of fresh) await tx.store.put(t);
         await tx.done;
+        onCached?.(fresh);
         return fresh;
       }
     } catch {
@@ -38,6 +41,14 @@ export async function createTerritory(payload) {
   });
 
   return localRecord;
+}
+
+export async function updateTerritory(id, updates) {
+  const db = await getDB();
+  const existing = await db.get('territories', id);
+  if (existing) await db.put('territories', { ...existing, ...updates });
+
+  await queueWrite({ method: 'PATCH', url: `/api/territories?id=${id}`, body: updates });
 }
 
 // Rollup stats are online-only, like the invite flow — this is an

@@ -4,12 +4,34 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0a2540" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Newsreader:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans:wght@400;500&display=swap"
+      media="print"
+      onload="this.media='all'"
+    />
     <link rel="icon" type="image/png" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Dominion City Church</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-screen" role="status" aria-label="Loading Dominion City">
+        <span class="boot-mark" aria-hidden="true">DC</span>
+        <strong>Dominion City</strong>
+        <span class="boot-track" aria-hidden="true"><i></i></span>
+      </div>
+    </div>
+    <style>
+      .boot-screen{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#f2f6fc;color:#08264a;font:500 16px system-ui,-apple-system,"Segoe UI",sans-serif}
+      .boot-mark{display:grid;width:44px;height:44px;place-items:center;border-radius:12px;background:#08264a;color:#fff;font:500 15px Georgia,serif}
+      .boot-track{width:128px;height:3px;overflow:hidden;border-radius:9px;background:#d6e3f2}
+      .boot-track i{display:block;width:45%;height:100%;border-radius:inherit;background:#1266d8;animation:boot-progress 1.2s ease-in-out infinite alternate}
+      @keyframes boot-progress{from{transform:translateX(-20%)}to{transform:translateX(145%)}}
+      @media(prefers-reduced-motion:reduce){.boot-track i{animation:none;transform:translateX(60%)}}
+    </style>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

@@ -2,6 +2,10 @@ const { connectDB } = require('./lib/db');
 const { requireAuth, assertBranchAccess } = require('./lib/auth');
 const Member = require('./models/Member');
 
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 exports.handler = async (event) => {
   try {
     await connectDB();
@@ -26,13 +30,21 @@ exports.handler = async (event) => {
       if (params.status) query.status = params.status;
       if (params.departmentId) query.departments = params.departmentId;
       if (params.q) {
-        // Simple case-insensitive match on name/phone. At real scale this
-        // wants a Mongo text index rather than regex — fine for now.
-        const rx = new RegExp(params.q.trim(), 'i');
-        query.$or = [{ firstName: rx }, { lastName: rx }, { phone: rx }];
+        const needle = params.q.trim();
+        if (needle) {
+          const terms = needle.split(/\s+/).filter(Boolean);
+          query.$and = terms.map((term) => {
+            const rx = new RegExp(escapeRegex(term), 'i');
+            return { $or: [{ firstName: rx }, { lastName: rx }, { phone: rx }] };
+          });
+          if (/^[a-f\d]{24}$/i.test(needle)) query._id = needle;
+        }
       }
 
-      const members = await Member.find(query).sort({ lastName: 1, firstName: 1 }).limit(200);
+      const members = await Member.find(query)
+        .sort({ lastName: 1, firstName: 1 })
+        .limit(params.branchId ? 5000 : 200)
+        .lean();
       return { statusCode: 200, body: JSON.stringify(members) };
     }
 
@@ -45,6 +57,10 @@ exports.handler = async (event) => {
         };
       }
       assertBranchAccess(authUser, payload.branch);
+      if (payload.clientOperationId) {
+        const existing = await Member.findOne({ clientOperationId: payload.clientOperationId });
+        if (existing) return { statusCode: 200, body: JSON.stringify(existing) };
+      }
       const member = await Member.create(payload);
       return { statusCode: 201, body: JSON.stringify(member) };
     }

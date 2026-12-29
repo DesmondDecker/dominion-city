@@ -19,7 +19,7 @@ export default function Events() {
   const [showForm, setShowForm] = useState(false);
 
   useEffect(() => {
-    loadEvents().then(setEvents);
+    loadEvents({ onCached: setEvents }).then(setEvents);
   }, []);
 
   async function handleCreate(form) {
@@ -92,7 +92,14 @@ function NewEventForm({ onCancel, onSubmit }) {
   });
 
   return (
-    <div className="card" style={{ marginBottom: 20 }}>
+    <form
+      className="card"
+      style={{ marginBottom: 20 }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit({ ...form, title: form.title.trim(), description: form.description.trim(), location: form.location.trim() });
+      }}
+    >
       <h2 style={{ marginBottom: 14 }}>New event</h2>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
         <Field label="Title">
@@ -126,17 +133,17 @@ function NewEventForm({ onCancel, onSubmit }) {
       </div>
       <div style={{ display: 'flex', gap: 8 }}>
         <button
+          type="submit"
           className="btn btn-primary"
-          onClick={() => onSubmit(form)}
-          disabled={!form.title || !form.startsAt}
+          disabled={!form.title.trim() || !form.startsAt}
         >
           Create event
         </button>
-        <button className="btn btn-secondary" onClick={onCancel}>
+        <button type="button" className="btn btn-secondary" onClick={onCancel}>
           Cancel
         </button>
       </div>
-    </div>
+    </form>
   );
 }
 

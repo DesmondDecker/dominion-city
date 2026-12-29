@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getEvent, updateEvent, deleteEvent } from '../lib/events';
 import { loadRsvps, setRsvp } from '../lib/eventRsvps';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 const STATUS_BADGE = { draft: 'new', published: 'good', cancelled: 'warn' };
 
@@ -19,6 +20,7 @@ export default function EventDetail() {
   const [event, setEvent] = useState(null);
   const [rsvps, setRsvps] = useState([]);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   useEffect(() => {
     load();
@@ -52,10 +54,9 @@ export default function EventDetail() {
   }
 
   async function handleDelete() {
-    if (confirm(`Are you sure you want to delete event "${event.title}"?`)) {
-      await deleteEvent(id);
-      navigate('/events');
-    }
+    await deleteEvent(id);
+    setShowDeleteConfirm(false);
+    navigate('/events');
   }
 
   if (!event) {
@@ -86,7 +87,7 @@ export default function EventDetail() {
           <button
             className="btn btn-secondary"
             style={{ color: 'var(--warn-text, #c0392b)' }}
-            onClick={handleDelete}
+            onClick={() => setShowDeleteConfirm(true)}
           >
             Delete
           </button>
@@ -100,6 +101,14 @@ export default function EventDetail() {
           onSubmit={handleEdit}
         />
       )}
+      <ConfirmDialog
+        open={showDeleteConfirm}
+        title="Delete event?"
+        message={`This removes "${event.title}" and may affect its published schedule and RSVPs.`}
+        confirmLabel="Delete event"
+        onCancel={() => setShowDeleteConfirm(false)}
+        onConfirm={handleDelete}
+      />
 
       <div className="card" style={{ marginBottom: 20, maxWidth: 480 }}>
         <Row label="When" value={event.startsAt ? new Date(event.startsAt).toLocaleString() : '—'} />

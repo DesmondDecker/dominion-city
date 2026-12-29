@@ -8,6 +8,7 @@ import { logContact, loadContacts, convertContactToMember } from '../lib/evangel
 import { getCurrentUser } from '../lib/session';
 import MemberPicker from '../components/MemberPicker';
 import StaffPicker from '../components/StaffPicker';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 const inputStyle = {
   width: '100%',
@@ -28,6 +29,7 @@ export default function DepartmentDetail() {
   const [contacts, setContacts] = useState([]);
   const [tab, setTab] = useState('roster');
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   useEffect(() => {
     load();
@@ -96,10 +98,9 @@ export default function DepartmentDetail() {
   }
 
   async function handleDeleteDepartment() {
-    if (confirm(`Are you sure you want to delete department "${dept.name}"?`)) {
-      await deleteDepartment(id);
-      navigate('/departments');
-    }
+    await deleteDepartment(id);
+    setShowDeleteConfirm(false);
+    navigate('/departments');
   }
 
   if (!dept) {
@@ -125,13 +126,15 @@ export default function DepartmentDetail() {
           <button className="btn btn-secondary" onClick={() => setShowEditModal(true)}>
             Edit department
           </button>
-          <button
-            className="btn btn-secondary"
-            style={{ color: 'var(--warn-text, #c0392b)' }}
-            onClick={handleDeleteDepartment}
-          >
-            Delete
-          </button>
+          {!dept.stableKey && (
+            <button
+              className="btn btn-secondary"
+              style={{ color: 'var(--warn-text, #c0392b)' }}
+              onClick={() => setShowDeleteConfirm(true)}
+            >
+              Delete
+            </button>
+          )}
         </div>
       </div>
 
@@ -142,6 +145,14 @@ export default function DepartmentDetail() {
           onSubmit={handleEditDepartment}
         />
       )}
+      <ConfirmDialog
+        open={showDeleteConfirm}
+        title="Delete department?"
+        message={`This removes "${dept.name}" and its department setup. Existing member and attendance records will not be deleted.`}
+        confirmLabel="Delete department"
+        onCancel={() => setShowDeleteConfirm(false)}
+        onConfirm={handleDeleteDepartment}
+      />
 
       <div style={{ maxWidth: 320, marginBottom: 20 }}>
         <span style={{ display: 'block', fontSize: 13, color: 'var(--ink-500)', marginBottom: 6 }}>Department head</span>
@@ -282,24 +293,24 @@ const OUTCOME_BADGE = {
 };
 
 function DutyPanel({ duties, onSubmit }) {
-  const [form, setForm] = useState({ title: '', assignedMember: '', date: '', notes: '' });
+  const [form, setForm] = useState({ role: '', member: '', dutyDate: '', notes: '' });
   return (
     <div className="card">
       <h2 style={{ marginBottom: 14 }}>Schedule duty</h2>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-        <input style={inputStyle} placeholder="Duty title (e.g. Opening Prayer, Solo)" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-        <input style={inputStyle} type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+        <input style={inputStyle} placeholder="Duty role (e.g. Opening Prayer, Solo)" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
+        <input style={inputStyle} type="date" value={form.dutyDate} onChange={(e) => setForm({ ...form, dutyDate: e.target.value })} />
         <div style={{ gridColumn: '1 / -1' }}>
-          <MemberPicker value={form.assignedMember} onChange={(id) => setForm({ ...form, assignedMember: id })} placeholder="Assign to member…" />
+          <MemberPicker value={form.member} onChange={(id) => setForm({ ...form, member: id })} placeholder="Assign to member…" />
         </div>
       </div>
       <button
         className="btn btn-primary"
         style={{ marginBottom: 20 }}
-        disabled={!form.title || !form.date}
+        disabled={!form.role || !form.member || !form.dutyDate}
         onClick={() => {
-          onSubmit({ ...form, date: new Date(form.date).toISOString() });
-          setForm({ title: '', assignedMember: '', date: '', notes: '' });
+          onSubmit({ ...form, dutyDate: new Date(form.dutyDate).toISOString() });
+          setForm({ role: '', member: '', dutyDate: '', notes: '' });
         }}
       >
         Schedule
@@ -310,7 +321,7 @@ function DutyPanel({ duties, onSubmit }) {
         {duties.map((d) => (
           <div key={d._id} style={{ borderTop: '1px solid var(--line)', paddingTop: 8, fontSize: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span><strong>{d.title}</strong> · {new Date(d.date).toLocaleDateString()}</span>
+              <span><strong>{d.role || 'Duty'}</strong> · {new Date(d.dutyDate).toLocaleDateString()}</span>
             </div>
           </div>
         ))}

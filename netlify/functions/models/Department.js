@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const DepartmentSchema = new mongoose.Schema(
   {
     church: { type: mongoose.Schema.Types.ObjectId, ref: 'Church', required: true },
+    stableKey: { type: String, trim: true, sparse: true },
     name: { type: String, required: true }, // "Choir", "Ushering", "Media"
     description: String,
 
@@ -40,6 +41,16 @@ const DepartmentSchema = new mongoose.Schema(
     trackOutreachContacts: { type: Boolean, default: false },
   },
   { timestamps: true }
+);
+
+DepartmentSchema.index({ branch: 1, trackOutreachContacts: 1 });
+DepartmentSchema.index(
+  { church: 1, scope: 1, stableKey: 1 },
+  { unique: true, partialFilterExpression: { stableKey: { $type: 'string' } } }
+);
+DepartmentSchema.index(
+  { church: 1, branch: 1, stableKey: 1 },
+  { unique: true, partialFilterExpression: { stableKey: { $type: 'string' } } }
 );
 
 module.exports =

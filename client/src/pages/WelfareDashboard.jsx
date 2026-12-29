@@ -28,7 +28,7 @@ export default function WelfareDashboard() {
   const [showForm, setShowForm] = useState(false);
 
   useEffect(() => {
-    loadCases().then(setCases);
+    loadCases({ onCached: setCases }).then(setCases);
   }, []);
 
   const visible = cases.filter((c) =>
@@ -123,7 +123,14 @@ function NewCaseForm({ onCancel, onSubmit }) {
   });
 
   return (
-    <div className="card" style={{ marginBottom: 16 }}>
+    <form
+      className="card"
+      style={{ marginBottom: 16 }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit({ ...form, summary: form.summary.trim() });
+      }}
+    >
       <h2 style={{ marginBottom: 14 }}>New welfare case</h2>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
         <Field label="Summary (visible on the case list — keep it general)">
@@ -164,14 +171,14 @@ function NewCaseForm({ onCancel, onSubmit }) {
         </Field>
       </div>
       <div style={{ display: 'flex', gap: 8 }}>
-        <button className="btn btn-primary" onClick={() => onSubmit(form)} disabled={!form.summary || !form.member || !form.branch}>
+        <button type="submit" className="btn btn-primary" disabled={!form.summary.trim() || !form.member || !form.branch}>
           Create case
         </button>
-        <button className="btn btn-secondary" onClick={onCancel}>
+        <button type="button" className="btn btn-secondary" onClick={onCancel}>
           Cancel
         </button>
       </div>
-    </div>
+    </form>
   );
 }
 

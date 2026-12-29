@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { connectDB } = require('../lib/db');
 const Church = require('../models/Church');
 const Branch = require('../models/Branch');
+const WelfareCase = require('../models/WelfareCase');
 const { makeToken, makeEvent } = require('./helpers');
 const { handler } = require('../welfare-cases');
 
@@ -65,5 +66,31 @@ describe('welfare-cases.js POST — branch access control', () => {
 
     const res = await handler(event);
     expect(res.statusCode).toBe(400);
+  });
+
+  test('an additional viewer cannot modify welfare case details', async () => {
+    const viewerId = new mongoose.Types.ObjectId();
+    const kase = await WelfareCase.create({
+      church: church._id,
+      branch: branchA._id,
+      member: new mongoose.Types.ObjectId(),
+      openedBy: new mongoose.Types.ObjectId(),
+      category: 'food',
+      summary: 'Private case',
+      additionalViewers: [viewerId],
+    });
+    const token = makeToken({
+      userId: viewerId,
+      role: 'campus_staff',
+      branches: [branchA._id],
+    });
+    const response = await handler(makeEvent({
+      method: 'PATCH',
+      token,
+      query: { id: String(kase._id) },
+      body: { details: 'Unauthorized edit' },
+    }));
+
+    expect(response.statusCode).toBe(403);
   });
 });

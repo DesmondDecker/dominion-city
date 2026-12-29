@@ -13,7 +13,17 @@ function computeEffective(list) {
 // Records a check-in immediately in the local store (so the UI updates
 // instantly, offline or not), then queues it to sync to the server.
 // clientEventId makes this idempotent — retried syncs never double-count.
-export async function checkInMember({ branchId, memberId, eventId, checkedInBy, device, visitingFromBranch, serviceDate }) {
+export async function checkInMember({
+  branchId,
+  memberId,
+  eventId,
+  serviceName,
+  serviceTime,
+  checkedInBy,
+  device,
+  visitingFromBranch,
+  serviceDate,
+}) {
   const db = await getDB();
   const clientEventId = crypto.randomUUID();
 
@@ -23,6 +33,8 @@ export async function checkInMember({ branchId, memberId, eventId, checkedInBy, 
     member: memberId,
     event: eventId || null,
     serviceDate: serviceDate ? new Date(serviceDate).toISOString() : new Date().toISOString(),
+    serviceName: serviceName || 'Sunday Service',
+    serviceTime: serviceTime || '09:00',
     checkedInBy,
     device,
     visitingFromBranch: visitingFromBranch || null,
@@ -35,11 +47,39 @@ export async function checkInMember({ branchId, memberId, eventId, checkedInBy, 
   return entry;
 }
 
+export async function recordCheckIns(entries) {
+  const db = await getDB();
+  const records = entries.map((entry) => ({
+    ...entry,
+    clientEventId: crypto.randomUUID(),
+    reversalOf: entry.reversalOf || null,
+  }));
+  const tx = db.transaction('checkins', 'readwrite');
+  for (const record of records) await tx.store.put(record);
+  await tx.done;
+  await queueWrite({
+    method: 'POST',
+    url: '/api/checkins',
+    body: { checkins: records },
+  });
+  return records;
+}
+
 // Undo — never a delete, a reversal record, same reasoning as Welfare
 // disbursement corrections. References the original's clientEventId
 // rather than requiring it to already have a real server _id, so
 // undoing something checked in moments ago (still unsynced) works too.
-export async function undoCheckIn({ branchId, memberId, reversalOfClientEventId, checkedInBy, device }) {
+export async function undoCheckIn({
+  branchId,
+  memberId,
+  reversalOfClientEventId,
+  checkedInBy,
+  device,
+  eventId,
+  serviceName,
+  serviceTime,
+  serviceDate,
+}) {
   const db = await getDB();
   const clientEventId = crypto.randomUUID();
 
@@ -47,8 +87,10 @@ export async function undoCheckIn({ branchId, memberId, reversalOfClientEventId,
     clientEventId,
     branch: branchId,
     member: memberId,
-    event: null,
-    serviceDate: new Date().toISOString(),
+    event: eventId || null,
+    serviceDate: serviceDate ? new Date(serviceDate).toISOString() : new Date().toISOString(),
+    serviceName: serviceName || 'Sunday Service',
+    serviceTime: serviceTime || '09:00',
     checkedInBy,
     device,
     reversalOf: reversalOfClientEventId,
@@ -106,7 +148,7 @@ export async function isCheckedInToday(memberId) {
   return computeEffective(all).some((c) => c.member === memberId);
 }
 
-export async function loadRangeCheckins(branchId, startDate, endDate) {
+export async function loadRangeCheckins(branchId, startDate, endDate, serviceName, serviceTime) {
   const db = await getDB();
   const start = new Date(startDate);
   start.setHours(0, 0, 0, 0);
@@ -115,13 +157,18 @@ export async function loadRangeCheckins(branchId, startDate, endDate) {
 
   const local = (await db.getAll('checkins')).filter((c) => {
     if (c.branch !== branchId) return false;
+    if (serviceName && (c.serviceName || 'Sunday Service') !== serviceName) return false;
+    if (serviceTime && (c.serviceTime || '09:00') !== serviceTime) return false;
     const d = new Date(c.serviceDate);
     return d >= start && d <= end;
   });
 
   if (navigator.onLine) {
     try {
-      const res = await fetch(`/api/checkins?branchId=${branchId}&startDate=${startDate}&endDate=${endDate}`, {
+      const params = new URLSearchParams({ branchId, startDate, endDate });
+      if (serviceName) params.set('serviceName', serviceName);
+      if (serviceTime) params.set('serviceTime', serviceTime);
+      const res = await fetch(`/api/checkins?${params.toString()}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
       });
       if (res.ok) {

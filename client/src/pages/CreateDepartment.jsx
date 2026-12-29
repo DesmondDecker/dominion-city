@@ -4,6 +4,8 @@ import { createDepartment } from '../lib/departments';
 import { ensureChurchId } from '../lib/church';
 import BranchPicker from '../components/BranchPicker';
 import StaffPicker from '../components/StaffPicker';
+import { getCurrentUser } from '../lib/session';
+import { Navigate } from 'react-router-dom';
 
 const inputStyle = {
   width: '100%',
@@ -15,6 +17,10 @@ const inputStyle = {
 
 export default function CreateDepartment() {
   const navigate = useNavigate();
+  const user = getCurrentUser();
+  if (!['national_admin', 'branch_admin'].includes(user?.role)) {
+    return <Navigate to="/departments" replace />;
+  }
   const [form, setForm] = useState({
     name: '',
     description: '',
@@ -27,6 +33,7 @@ export default function CreateDepartment() {
   });
 
   async function handleSubmit() {
+    if (!form.name.trim()) return;
     const church = await ensureChurchId();
     await createDepartment({
       ...(church ? { church } : {}),
@@ -48,7 +55,7 @@ export default function CreateDepartment() {
         Set up a department — roster, duty scheduling, and attendance all follow from here.
       </p>
 
-      <div className="card">
+      <form className="card" onSubmit={(event) => { event.preventDefault(); handleSubmit(); }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
           <Field label="Name">
             <input style={inputStyle} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Choir, Evangelism & Mobilisation" />
@@ -91,17 +98,17 @@ export default function CreateDepartment() {
 
         <div style={{ display: 'flex', gap: 8 }}>
           <button
+            type="submit"
             className="btn btn-primary"
-            onClick={handleSubmit}
             disabled={!form.name || (form.scope !== 'national' && !form.branch)}
           >
             Create department
           </button>
-          <button className="btn btn-secondary" onClick={() => navigate('/departments')}>
+          <button type="button" className="btn btn-secondary" onClick={() => navigate('/departments')}>
             Cancel
           </button>
         </div>
-      </div>
+      </form>
     </div>
   );
 }

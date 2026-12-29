@@ -1,8 +1,10 @@
 import { getDB, queueWrite } from './db';
 
-export async function loadBranches() {
+export async function loadBranches({ onCached } = {}) {
   const db = await getDB();
   let local = await db.getAll('branches');
+  local = local.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  onCached?.(local);
 
   if (navigator.onLine) {
     try {
@@ -22,19 +24,21 @@ export async function loadBranches() {
     }
   }
 
-  return local.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  return local;
 }
 
 export async function createBranch(payload) {
   const db = await getDB();
   const tempId = `local-${crypto.randomUUID()}`;
   const localRecord = { ...payload, _id: tempId, pendingSync: true };
+  const operationId = crypto.randomUUID();
+  const requestPayload = { ...payload, clientOperationId: operationId };
 
   await db.put('branches', localRecord);
   await queueWrite({
     method: 'POST',
     url: '/api/branches',
-    body: payload,
+    body: requestPayload,
     localStore: 'branches',
     tempId,
   });

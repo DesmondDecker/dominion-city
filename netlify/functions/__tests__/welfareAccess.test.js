@@ -6,7 +6,7 @@ const WelfareCase = require('../models/WelfareCase');
 const { loadCaseWithAccess, scopeCaseQuery } = require('../lib/welfareAccess');
 
 describe('welfareAccess', () => {
-  let branchA, branchB, caseInA, caseworkerId;
+  let branchA, branchB, caseInA, caseworkerId, creatorId;
 
   beforeAll(async () => {
     await connectDB();
@@ -14,12 +14,13 @@ describe('welfareAccess', () => {
     branchA = await Branch.create({ church: church._id, name: 'Branch A', type: 'branch' });
     branchB = await Branch.create({ church: church._id, name: 'Branch B', type: 'branch' });
     caseworkerId = new mongoose.Types.ObjectId();
+    creatorId = new mongoose.Types.ObjectId();
     caseInA = await WelfareCase.create({
       branch: branchA._id,
       member: new mongoose.Types.ObjectId(),
       category: 'financial_hardship',
       summary: 'Test case',
-      openedBy: new mongoose.Types.ObjectId(),
+      openedBy: creatorId,
       assignedCaseworker: caseworkerId,
     });
   });
@@ -70,6 +71,12 @@ describe('welfareAccess', () => {
       expect(String(kase._id)).toBe(String(caseInA._id));
     });
 
+    test('the staff member who opened the case can access it', async () => {
+      const authUser = { role: 'campus_staff', userId: String(creatorId), branches: [] };
+      const kase = await loadCaseWithAccess(authUser, caseInA._id);
+      expect(String(kase._id)).toBe(String(caseInA._id));
+    });
+
     test('an explicitly added additional viewer can access it', async () => {
       const viewerId = new mongoose.Types.ObjectId();
       await WelfareCase.findByIdAndUpdate(caseInA._id, { $push: { additionalViewers: viewerId } });
@@ -114,6 +121,14 @@ describe('welfareAccess', () => {
     test('a caseworker\'s query only returns cases assigned to them', async () => {
       const authUser = { role: 'campus_staff', userId: String(caseworkerId) };
       const results = await WelfareCase.find(scopeCaseQuery(authUser));
+      expect(results.some((c) => String(c._id) === String(caseInA._id))).toBe(true);
+    });
+
+    test('a case creator can find their case in the scoped list query', async () => {
+      const results = await WelfareCase.find(scopeCaseQuery({
+        role: 'campus_staff',
+        userId: String(creatorId),
+      }));
       expect(results.some((c) => String(c._id) === String(caseInA._id))).toBe(true);
     });
 

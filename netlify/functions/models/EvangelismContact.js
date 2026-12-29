@@ -6,6 +6,7 @@ const mongoose = require('mongoose');
 const EvangelismContactSchema = new mongoose.Schema(
   {
     department: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', required: true },
+    branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null },
     contactedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     contactedAt: { type: Date, required: true },
 
@@ -29,6 +30,8 @@ const EvangelismContactSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+EvangelismContactSchema.index({ department: 1, followUpNeeded: 1, convertedMember: 1, contactedAt: -1 });
 
 module.exports =
   mongoose.models.EvangelismContact ||

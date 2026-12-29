@@ -169,7 +169,7 @@ export default function CheckIn() {
   );
 }
 
-function WeeklyAttendanceSheet({ branchId, userId }) {
+export function WeeklyAttendanceSheet({ branchId, userId }) {
   const [members, setMembers] = useState([]);
   const [filterText, setFilterText] = useState('');
   const [weeks, setWeeks] = useState([]);
@@ -231,6 +231,10 @@ function WeeklyAttendanceSheet({ branchId, userId }) {
         branchId,
         memberId,
         reversalOfClientEventId: existing.clientEventId,
+        eventId: existing.event,
+        serviceName: existing.serviceName || 'Sunday Service',
+        serviceTime: existing.serviceTime || '09:00',
+        serviceDate: existing.serviceDate,
         checkedInBy: userId,
         device: navigator.userAgent,
       });

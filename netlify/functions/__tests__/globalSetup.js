@@ -1,7 +1,9 @@
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
 module.exports = async function globalSetup() {
-  const mongod = await MongoMemoryServer.create();
+  const mongod = await MongoMemoryServer.create({
+    binary: { version: process.env.MONGOMS_VERSION || '5.0.19' },
+  });
   global.__MONGOD__ = mongod;
 
   // globalSetup runs in the main Jest process, before test-file workers

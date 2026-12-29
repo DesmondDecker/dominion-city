@@ -106,6 +106,15 @@ exports.handler = async (event) => {
       }),
     ]);
 
+    const checkinCountsByDate = new Map(checkinTrend.map((day) => [day._id, day.count]));
+    const last7Days = [];
+    for (let offset = 6; offset >= 0; offset -= 1) {
+      const date = new Date(start7);
+      date.setDate(start7.getDate() + (6 - offset));
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+      last7Days.push({ date: key, count: checkinCountsByDate.get(key) || 0 });
+    }
+
     return {
       statusCode: 200,
       body: JSON.stringify({
@@ -119,7 +128,7 @@ exports.handler = async (event) => {
         },
         checkins: {
           today: checkedInToday,
-          last7Days: checkinTrend.map((d) => ({ date: d._id, count: d.count })),
+          last7Days,
         },
         events: {
           upcoming: upcomingEvents,

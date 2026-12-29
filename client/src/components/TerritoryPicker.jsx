@@ -1,6 +1,3 @@
-import { useEffect, useState } from 'react';
-import { loadTerritories } from '../lib/territories';
-
 const inputStyle = {
   width: '100%',
   padding: '8px 10px',
@@ -9,13 +6,7 @@ const inputStyle = {
   fontSize: 14,
 };
 
-export default function TerritoryPicker({ value, onChange }) {
-  const [territories, setTerritories] = useState([]);
-
-  useEffect(() => {
-    loadTerritories().then(setTerritories);
-  }, []);
-
+export default function TerritoryPicker({ value, onChange, territories }) {
   return (
     <select style={inputStyle} value={value || ''} onChange={(e) => onChange(e.target.value)}>
       <option value="">No territory assigned</option>

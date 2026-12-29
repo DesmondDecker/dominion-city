@@ -78,9 +78,13 @@ export default function MemberPicker({ value, onChange, branchId }) {
         placeholder="Search member by name or phone…"
         value={query}
         onChange={(e) => {
-          setQuery(e.target.value);
+          const nextQuery = e.target.value;
+          if (selected) {
+            setSelected(null);
+            onChange('', null);
+          }
+          setQuery(nextQuery);
           setOpen(true);
-          if (selected) handleClear();
         }}
         onFocus={() => setOpen(true)}
       />

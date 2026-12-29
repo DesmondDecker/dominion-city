@@ -37,16 +37,25 @@ exports.handler = async (event) => {
     }
 
     if (event.httpMethod === 'PATCH' && id) {
-      // Status changes, reassignment, closure — access-gated same as GET detail.
-      await loadCaseWithAccess(authUser, id);
+      const existingCase = await loadCaseWithAccess(authUser, id);
+      const canMutate =
+        authUser.role === 'national_admin' ||
+        (
+          ['branch_admin', 'fellowship_leader'].includes(authUser.role) &&
+          (authUser.branches || []).map(String).includes(String(existingCase.branch))
+        ) ||
+        String(existingCase.assignedCaseworker) === String(authUser.userId);
+      if (!canMutate) {
+        return { statusCode: 403, body: JSON.stringify({ error: 'Only an authorized administrator or caseworker can modify this case' }) };
+      }
       const updates = JSON.parse(event.body || '{}');
       const allowed = ['status', 'priority', 'assignedCaseworker', 'additionalViewers', 'closureReason', 'details'];
       const safeUpdates = {};
       for (const key of allowed) if (key in updates) safeUpdates[key] = updates[key];
       if (safeUpdates.status === 'closed') safeUpdates.closedAt = new Date();
 
-      const kase = await WelfareCase.findByIdAndUpdate(id, safeUpdates, { new: true });
-      return { statusCode: 200, body: JSON.stringify(kase) };
+      const updatedCase = await WelfareCase.findByIdAndUpdate(id, safeUpdates, { new: true });
+      return { statusCode: 200, body: JSON.stringify(updatedCase) };
     }
 
     return { statusCode: 405, body: 'Method not allowed' };

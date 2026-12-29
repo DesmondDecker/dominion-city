@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { loadBranches, createBranch, updateBranch, deleteBranch } from '../lib/branches';
+import { loadTerritories } from '../lib/territories';
 import TerritoryPicker from '../components/TerritoryPicker';
+import ConfirmDialog from '../components/ConfirmDialog';
+import { getCurrentUser } from '../lib/session';
 
 const inputStyle = {
   width: '100%',
@@ -11,16 +14,21 @@ const inputStyle = {
 };
 
 export default function Branches() {
+  const user = getCurrentUser();
+  const canManage = user?.role === 'national_admin';
   const [branches, setBranches] = useState([]);
+  const [territories, setTerritories] = useState([]);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingBranch, setEditingBranch] = useState(null);
+  const [deleteBranchTarget, setDeleteBranchTarget] = useState(null);
 
   useEffect(() => {
     refresh();
+    loadTerritories({ onCached: setTerritories }).then(setTerritories);
   }, []);
 
   async function refresh() {
-    const list = await loadBranches();
+    const list = await loadBranches({ onCached: setBranches });
     setBranches(list);
   }
 
@@ -38,10 +46,9 @@ export default function Branches() {
   }
 
   async function handleDelete(id, name) {
-    if (confirm(`Are you sure you want to delete branch "${name}"?`)) {
-      await deleteBranch(id);
-      refresh();
-    }
+    await deleteBranch(id);
+    setDeleteBranchTarget(null);
+    refresh();
   }
 
   async function assignTerritory(branchId, territoryId) {
@@ -56,9 +63,11 @@ export default function Branches() {
           <h1>Branches & fellowships</h1>
           <p style={{ color: 'var(--ink-500)', marginTop: 6 }}>{branches.length} locations</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setShowAddModal(true)}>
-          Add branch
-        </button>
+        {canManage && (
+          <button className="btn btn-primary" onClick={() => setShowAddModal(true)}>
+            Add branch
+          </button>
+        )}
       </div>
 
       {showAddModal && (
@@ -109,7 +118,11 @@ export default function Branches() {
                   </span>
                 </td>
                 <td style={{ padding: '10px 20px', maxWidth: 200 }}>
-                  <TerritoryPicker value={b.territory} onChange={(territoryId) => assignTerritory(b._id, territoryId)} />
+                  <TerritoryPicker
+                    value={b.territory}
+                    territories={territories}
+                    onChange={(territoryId) => assignTerritory(b._id, territoryId)}
+                  />
                 </td>
                 <td style={{ padding: '14px 20px', textAlign: 'right' }}>
                   <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
@@ -120,14 +133,24 @@ export default function Branches() {
                     >
                       Edit
                     </button>
-                    <button
-                      className="btn btn-secondary"
-                      style={{ padding: '4px 10px', fontSize: 12, color: 'var(--warn-text, #c0392b)' }}
-                      onClick={() => handleDelete(b._id, b.name)}
-                    >
-                      Delete
-                    </button>
+                    {canManage && b.identityKey !== 'primary' && (
+                      <button
+                        className="btn btn-secondary"
+                        style={{ padding: '4px 10px', fontSize: 12, color: 'var(--warn-text, #c0392b)' }}
+                        onClick={() => setDeleteBranchTarget(b)}
+                      >
+                        Delete
+                      </button>
+                    )}
                   </div>
+                  <ConfirmDialog
+                    open={!!deleteBranchTarget}
+                    title="Delete branch?"
+                    message={`This removes "${deleteBranchTarget?.name || 'this branch'}" and may affect related records. This action cannot be undone.`}
+                    confirmLabel="Delete branch"
+                    onCancel={() => setDeleteBranchTarget(null)}
+                    onConfirm={() => handleDelete(deleteBranchTarget._id, deleteBranchTarget.name)}
+                  />
                 </td>
               </tr>
             ))}
@@ -147,7 +170,14 @@ function BranchFormModal({ title, initialValues, onCancel, onSubmit }) {
   });
 
   return (
-    <div className="card" style={{ marginBottom: 20, maxWidth: 500 }}>
+    <form
+      className="card"
+      style={{ marginBottom: 20, maxWidth: 500 }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (form.name.trim()) onSubmit({ ...form, name: form.name.trim(), address: form.address.trim() });
+      }}
+    >
       <h2 style={{ marginBottom: 14 }}>{title}</h2>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
         <div style={{ gridColumn: '1 / -1' }}>
@@ -203,16 +233,16 @@ function BranchFormModal({ title, initialValues, onCancel, onSubmit }) {
       </div>
       <div style={{ display: 'flex', gap: 8 }}>
         <button
+          type="submit"
           className="btn btn-primary"
-          onClick={() => onSubmit(form)}
-          disabled={!form.name}
+          disabled={!form.name.trim()}
         >
           Save
         </button>
-        <button className="btn btn-secondary" onClick={onCancel}>
+        <button type="button" className="btn btn-secondary" onClick={onCancel}>
           Cancel
         </button>
       </div>
-    </div>
+    </form>
   );
 }

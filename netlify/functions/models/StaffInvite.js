@@ -17,7 +17,8 @@ const StaffInviteSchema = new mongoose.Schema(
     departments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Department' }],
     territories: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Territory' }],
 
-    token: { type: String, required: true, unique: true },
+    token: { type: String, sparse: true, unique: true },
+    code: { type: String, required: true, unique: true, uppercase: true, trim: true },
     invitedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     expiresAt: { type: Date, required: true },
 

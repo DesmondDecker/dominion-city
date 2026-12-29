@@ -11,6 +11,8 @@ const CheckInSchema = new mongoose.Schema(
     member: { type: mongoose.Schema.Types.ObjectId, ref: 'Member', required: true },
     event: { type: mongoose.Schema.Types.ObjectId, ref: 'Event', default: null }, // null = regular Sunday service
     serviceDate: { type: Date, required: true },
+    serviceName: { type: String, default: 'Sunday Service' },
+    serviceTime: { type: String, default: '09:00' },
 
     checkedInBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     device: String, // device identifier, for audit/debugging sync issues

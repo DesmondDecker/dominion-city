@@ -19,9 +19,18 @@ exports.handler = async (event) => {
       }
       const church = await getOrCreateChurch();
       const updates = JSON.parse(event.body || '{}');
-      const allowed = ['name', 'logoUrl', 'faviconUrl', 'brandColors', 'defaultSettings', 'funds', 'eventCategories'];
+      const allowed = [
+        'name', 'legalName', 'website', 'country', 'region', 'address',
+        'logoUrl', 'faviconUrl', 'brandColors', 'defaultSettings', 'funds', 'eventCategories',
+      ];
       const safeUpdates = {};
       for (const key of allowed) if (key in updates) safeUpdates[key] = updates[key];
+      if ('name' in safeUpdates) {
+        safeUpdates.name = typeof safeUpdates.name === 'string' ? safeUpdates.name.trim() : '';
+        if (!safeUpdates.name || safeUpdates.name.length > 120) {
+          return { statusCode: 400, body: JSON.stringify({ error: 'Church name is required (up to 120 characters)' }) };
+        }
+      }
 
       const updated = await Church.findByIdAndUpdate(church._id, safeUpdates, { new: true });
       return { statusCode: 200, body: JSON.stringify(updated) };

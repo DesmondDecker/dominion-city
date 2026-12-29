@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 
 const MemberSchema = new mongoose.Schema(
   {
+    clientOperationId: { type: String, unique: true, sparse: true },
     branch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', required: true },
     household: { type: mongoose.Schema.Types.ObjectId, ref: 'Household', default: null },
 
@@ -45,6 +46,7 @@ const MemberSchema = new mongoose.Schema(
 MemberSchema.index({ branch: 1, status: 1 });
 MemberSchema.index({ branch: 1, departments: 1 });
 MemberSchema.index({ firstName: 1, lastName: 1 });
+MemberSchema.index({ branch: 1, lastAttendedAt: 1 });
 
 module.exports =
   mongoose.models.Member || mongoose.model('Member', MemberSchema);

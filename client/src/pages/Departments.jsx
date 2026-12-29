@@ -3,36 +3,62 @@ import { Link } from 'react-router-dom';
 import { loadDepartments, createDepartment } from '../lib/departments';
 import { ensureChurchId } from '../lib/church';
 import BranchPicker from '../components/BranchPicker';
+import { getCurrentUser } from '../lib/session';
 
 const STANDARD_DEPARTMENTS = [
-  { name: 'Choir', description: 'Music and worship ministration' },
-  { name: 'Ushering', description: 'Welcoming and seating' },
-  { name: 'Media & Technical', description: 'Sound, projection, livestream' },
-  { name: 'Protocol', description: 'Guest and event coordination' },
-  { name: "Children's Church", description: 'Kids ministry' },
-  { name: 'Evangelism & Mobilisation', description: 'Outreach and soul-winning', trackOutreachContacts: true },
-  { name: 'Welfare', description: 'Benevolence and member care' },
-  { name: 'Prayer Band', description: 'Intercession and prayer meetings' },
+  { stableKey: 'choir', name: 'Choir', description: 'Music and worship ministration' },
+  { stableKey: 'ushering', name: 'Ushering', description: 'Welcoming and seating' },
+  { stableKey: 'media-technical', name: 'Media & Technical', description: 'Sound, projection, livestream' },
+  { stableKey: 'protocol', name: 'Protocol', description: 'Guest and event coordination' },
+  { stableKey: 'children-church', name: "Children's Church", description: 'Kids ministry' },
+  { stableKey: 'evangelism-mobilisation', name: 'Evangelism & Mobilisation', description: 'Outreach and soul-winning', trackOutreachContacts: true },
+  { stableKey: 'welfare', name: 'Welfare', description: 'Benevolence and member care' },
+  { stableKey: 'prayer-band', name: 'Prayer Band', description: 'Intercession and prayer meetings' },
 ];
 
 export default function Departments() {
+  const user = getCurrentUser();
+  const canCreate = ['national_admin', 'branch_admin'].includes(user?.role);
   const [departments, setDepartments] = useState([]);
   const [showBulkSetup, setShowBulkSetup] = useState(false);
+  const [bulkNotice, setBulkNotice] = useState('');
 
   useEffect(() => {
-    loadDepartments().then(setDepartments);
+    loadDepartments({ onCached: setDepartments }).then(setDepartments);
   }, []);
 
   const national = departments.filter((d) => d.scope === 'national');
   const branchScoped = departments.filter((d) => d.scope !== 'national');
 
   async function handleBulkSetup(branchId) {
+    const currentDepartments = await loadDepartments();
+    setDepartments(currentDepartments);
+    const existingNames = new Set(
+      currentDepartments
+        .filter((d) => d.scope !== 'national' && String(d.branch?._id || d.branch) === String(branchId))
+        .flatMap((d) => [d.stableKey, (d.name || '').trim().toLocaleLowerCase()].filter(Boolean))
+    );
+    const missing = STANDARD_DEPARTMENTS.filter((dept) =>
+      !existingNames.has(dept.stableKey) && !existingNames.has(dept.name.toLocaleLowerCase())
+    );
     const church = await ensureChurchId();
-    for (const dept of STANDARD_DEPARTMENTS) {
-      await createDepartment({ ...dept, ...(church ? { church } : {}), scope: 'branch', branch: branchId });
+    let created = 0;
+    try {
+      for (const dept of missing) {
+        await createDepartment({ ...dept, ...(church ? { church } : {}), scope: 'branch', branch: branchId });
+        created += 1;
+      }
+    } catch (error) {
+      setDepartments(await loadDepartments());
+      throw error;
     }
+    setDepartments(await loadDepartments());
+    setBulkNotice(
+      created
+        ? `Created ${created} department${created === 1 ? '' : 's'}; skipped ${STANDARD_DEPARTMENTS.length - created} already set up.`
+        : 'All standard departments are already set up for this branch.'
+    );
     setShowBulkSetup(false);
-    loadDepartments().then(setDepartments);
   }
 
   return (
@@ -43,16 +69,21 @@ export default function Departments() {
           <p style={{ color: 'var(--ink-500)', marginTop: 6 }}>{departments.length} departments</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn btn-secondary" onClick={() => setShowBulkSetup(true)}>
-            Set up standard departments
-          </button>
-          <Link to="/departments/new" className="btn btn-primary" style={{ textDecoration: 'none', display: 'inline-block' }}>
-            Add department
-          </Link>
+          {canCreate && (
+            <button className="btn btn-secondary" onClick={() => setShowBulkSetup(true)}>
+              Set up standard departments
+            </button>
+          )}
+          {canCreate && (
+            <Link to="/departments/new" className="btn btn-primary" style={{ textDecoration: 'none', display: 'inline-block' }}>
+              Add department
+            </Link>
+          )}
         </div>
       </div>
 
       {showBulkSetup && <BulkSetup onCancel={() => setShowBulkSetup(false)} onConfirm={handleBulkSetup} />}
+      {bulkNotice && <p role="status" style={{ color: 'var(--ink-500)', marginBottom: 16 }}>{bulkNotice}</p>}
 
       {national.length > 0 && (
         <>
@@ -70,6 +101,7 @@ export default function Departments() {
 function BulkSetup({ onCancel, onConfirm }) {
   const [branchId, setBranchId] = useState('');
   const [working, setWorking] = useState(false);
+  const [error, setError] = useState('');
 
   return (
     <div className="card" style={{ marginBottom: 20, maxWidth: 480 }}>
@@ -87,9 +119,15 @@ function BulkSetup({ onCancel, onConfirm }) {
           className="btn btn-primary"
           disabled={!branchId || working}
           onClick={async () => {
+            setError('');
             setWorking(true);
-            await onConfirm(branchId);
-            setWorking(false);
+            try {
+              await onConfirm(branchId);
+            } catch {
+              setError('Could not complete department setup. Any departments already created have been saved; try again to add the rest.');
+            } finally {
+              setWorking(false);
+            }
           }}
         >
           {working ? 'Creating…' : `Create ${STANDARD_DEPARTMENTS.length} departments`}
@@ -98,6 +136,7 @@ function BulkSetup({ onCancel, onConfirm }) {
           Cancel
         </button>
       </div>
+      {error && <p role="alert" style={{ color: 'var(--warn-text)', fontSize: 13, marginTop: 12 }}>{error}</p>}
     </div>
   );
 }

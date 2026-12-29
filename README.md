@@ -3,6 +3,34 @@
 MERN stack, deployed on Netlify. Offline-first for check-in, member
 records, and giving across dozens of branches and satellite fellowships.
 
+## Loading performance
+
+The Overview route is included with the app entry point to avoid a second
+JavaScript request on the first screen. Other routes remain on-demand chunks
+and are preloaded when their navigation links are focused or hovered. The
+Overview loads its independent data sources in parallel, renders available
+local data while refreshing it, and listens for refreshed attendance registers.
+Web fonts do not block first paint, and IndexedDB remains the offline/local data
+layer. Hashed static assets receive long-lived immutable cache headers; the app
+HTML is revalidated so deployments can update safely.
+
+A sub-300ms fully populated first visit cannot be guaranteed: it depends on
+network latency, device speed, Netlify function cold starts, and MongoDB Atlas
+availability/latency. Initial route timing is reported from document navigation
+start; API request durations and Web Vitals are also recorded. Measure
+production on real devices and networks. Hosting function region and database
+region must be configured to suit the users; that deployment-specific placement
+cannot be inferred or safely changed from this repository alone.
+
+Authenticated browser sessions send small batches of Web Vitals, route-ready
+times, and slowest API endpoint durations to `/api/performance-metrics`.
+Reports contain only allowlisted route and endpoint names plus numeric
+timings; they exclude query strings, record IDs, user IDs, and request data.
+Inspect Netlify function logs for `client_performance` events and compare
+the reported LCP/route/API timings over time. `/api/health` reports database
+availability and request duration for an external uptime monitor; configure
+that monitor against the deployed URL to track outages and latency.
+
 ## Architecture
 
 - **Client**: React (Vite) + PWA, hosted on Netlify. Installable on
@@ -12,18 +40,86 @@ records, and giving across dozens of branches and satellite fellowships.
   in `netlify/functions/`. This replaces a standalone Express server.
 - **Database**: MongoDB Atlas (cloud-hosted — Netlify has no storage
   of its own).
-- **Sync model**: check-ins and giving entries are **append-only** —
+- **Sync model**: check-ins, giving entries, and call interactions are **append-only** —
   every write is a new record with a client-generated UUID
   (`clientEventId`), never an edit. That's what makes offline writes
   safe: two devices can both queue a write for the same person/event
-  and neither one conflicts, they just both land. Member record edits
+  and neither one conflicts, they just both land.   Call follow-ups retain their current queue state and full interaction
+  history, while replayed writes are deduplicated by `clientEventId`.
+  Member record edits
   (name, phone) use simple last-write-wins by timestamp, since real
   conflicts there are rare.
+
+## Attendance register
+
+The Attendance page supports branch, service, date, and time selection;
+search and department/member-status filters; checkbox marking; visitor
+registration; CSV export; and printing. Saving a register keeps unchecked
+people **unmarked**. Only **Finalize Register** records those people as
+absent. Register edits and finalization are kept in an audit trail, while
+present attendance is also written to the append-only check-in history
+and displayed on each member's profile.
+
+To take attendance, choose a branch, enter or select the event/service
+name, set its date and start time, then create the service register. The
+roster includes both members and visitors; tick the Present checkbox for
+each attendee, save progress as needed, and finalize only when absences
+should be recorded. The selected branch and five recent service templates
+are remembered on the device. Finalization previews the people who will be
+marked absent and displays a present/absent completion summary. The
+dashboard lists today's branch registers and unmarked counts.
+
+## Call Centre
+
+The Call Centre brings member care and evangelism follow-up into one
+branch-scoped queue. It automatically lists visitors and members marked
+at-risk, plus unconverted evangelism contacts that have follow-up enabled.
+Staff can add outreach contacts directly to an outreach-enabled department,
+open a phone dialer from a saved number, log call outcomes and notes, set a
+next follow-up date, and resolve completed follow-ups. Call interactions
+are append-only, deduplicated by a client event ID, cached locally, and
+queued for sync when offline. Branch access is checked by the API; keep call
+notes brief and do not enter sensitive personal information.
+Staff can also schedule a member or visitor follow-up directly, with a
+specific reason and due date, even when that person is not automatically
+flagged in the queue. Overdue and due-today actions are prioritized, and
+attendance rows and member profiles link directly to scheduling. Member
+profiles also show the available call history; selecting “Call again”
+requires a next follow-up date.
+
+## Daily workflow shortcuts
+
+The overview presents attendance, priority follow-ups, people search, and
+admin branch actions based on the signed-in role. Global search covers
+authorized members, visitors, and outreach contacts, with keyboard
+navigation. The shared sync bar distinguishes pending and failed local
+changes and provides sync/retry actions; retrying a failed write may still
+require correcting the underlying data or permissions issue.
+
+## Client API cache
+
+Successful authenticated same-origin API GET responses are cached in memory
+for 20 seconds and deduplicated while a request is in flight. Cache entries
+are separated by authorization token, bounded to 100 entries, and cleared
+whenever the client performs a write. Login, bootstrap, health, and performance
+metrics endpoints are excluded. This short-lived cache reduces repeat route
+loads; it does not replace the offline IndexedDB cache or guarantee a specific
+load time on a cold start or a slow server.
+
+Cold loads can still be delayed by multiple API requests to separate Netlify
+functions, MongoDB cold connections, and large branch roster/Call Centre
+queries. Measure authenticated production requests before setting a strict
+latency target; the local production build alone cannot measure server or
+network response time.
 
 ## Production readiness checklist
 
 Honest status, not a claim that this is fully production-ready — it
-hasn't been run in a real browser or deployed anywhere yet.
+hasn't been deployed or validated against a live MongoDB/Netlify site.
+The client production build and automated client/backend test suites pass.
+A production-preview browser smoke test covered the login screen at desktop
+and mobile widths; authenticated workflows and physical-device behavior
+still need a real deployment and test accounts.
 
 ### Hardened in this pass
 - `.gitignore` and `.env.example` — neither existed before; secrets
@@ -46,10 +142,10 @@ hasn't been run in a real browser or deployed anywhere yet.
 - A `health.js` endpoint for uptime monitoring.
 
 ### Hard blockers before go-live
-- **This code has never been run.** No `npm install`, no dev server,
-  no browser. Everything above is verified by reading it carefully,
-  not by executing it. Budget real time to run `netlify dev` and click
-  through every module before trusting it with real data.
+- Walk through each module against a non-production database using
+  `netlify dev`, then perform a supervised test on the actual tablets and
+  phones used by staff. Automated tests and viewport smoke checks do not
+  substitute for real Sunday-service usage.
 - ~~No way to create the first admin account.~~ **Fixed** — visiting
   the site for the first time (or going to `/setup` directly) now
   offers a one-time setup form that creates the first `national_admin`
@@ -102,8 +198,13 @@ npm install
 # client deps
 cd client && npm install
 
-# run locally with Netlify CLI (proxies functions + client together)
+# install Netlify CLI
 npm install -g netlify-cli
+
+# Windows: run against the persistent local development database
+.\scripts\dev-local.ps1
+
+# Or, when Atlas is reachable and configured, use it directly
 netlify dev
 ```
 
@@ -113,6 +214,19 @@ Environment variables needed (set in Netlify dashboard or a local `.env`):
 MONGODB_URI=<your Atlas connection string>
 JWT_SECRET=<random secret>
 ```
+
+`MONGODB_URI` must point to an existing, reachable MongoDB Atlas cluster.
+There is no fallback cluster; local function requests fail promptly when
+the URI is missing or its hostname cannot be resolved. `netlify dev`
+does not download MongoDB. Backend tests use `mongodb-memory-server`
+and do not need an Atlas connection.
+
+On Windows, `.\scripts\dev-local.ps1` starts a local MongoDB using an
+already installed `mongod` (or the cached test binary) and launches
+Netlify with a separate development database under
+`%LOCALAPPDATA%\DominionCity\mongodb\dev-data`. This local database is
+independent of Atlas and starts empty. Use `netlify dev` directly when
+you want to connect to the configured Atlas database.
 
 ## Deploying to Netlify
 
@@ -634,7 +748,7 @@ Closes the three items from the last review pass.
 7. **Giving** — ledger entry UI, batch reconciliation, statements.
    Treat this module with the same care as check-in: append-only,
    never mutate.
-8. **Pastoral care** — follow-up queue, care notes (access-restricted).
+8. **Pastoral care** — broader follow-up queue and access-restricted care notes.
 9. **Reporting** — branch Overview dashboard (local data, works
    offline), national rollup (server-side aggregation, requires
    connectivity).

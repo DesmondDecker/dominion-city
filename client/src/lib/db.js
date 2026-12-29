@@ -6,7 +6,52 @@ import { openDB } from 'idb';
 // reached the server yet; sync() flushes it when back online.
 
 export const DB_NAME = 'dominion-city-local';
-const DB_VERSION = 8;
+const DB_VERSION = 10;
+const CACHE_STORE_NAMES = [
+  'branches', 'departments', 'members', 'events', 'welfareCases', 'users',
+  'territories', 'eventRsvps', 'departmentDuties', 'attendanceRegisters',
+  'callCenterTasks', 'checkins', 'givingEntries', 'welfareDisbursements',
+  'welfareVisits', 'departmentAttendance', 'evangelismContacts',
+];
+
+export function getSessionIdentity(token) {
+  if (!token) return null;
+  try {
+    const payload = token.split('.')[1];
+    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const decoded = JSON.parse(atob(normalized));
+    return String(decoded.userId || '');
+  } catch {
+    return null;
+  }
+}
+
+export async function activateSession(token) {
+  const identity = getSessionIdentity(token);
+  if (!identity) throw new Error('Cannot activate an invalid session');
+  const previousIdentity = localStorage.getItem('activeSessionIdentity');
+  if (!previousIdentity || previousIdentity !== identity) {
+    const db = await getDB();
+    const tx = db.transaction([...CACHE_STORE_NAMES, 'outbox'], 'readwrite');
+    for (const storeName of CACHE_STORE_NAMES) {
+      if (tx.objectStoreNames.contains(storeName)) await tx.objectStore(storeName).clear();
+    }
+    if (tx.objectStoreNames.contains('outbox')) await tx.objectStore('outbox').clear();
+    await tx.done;
+  }
+  localStorage.setItem('activeSessionIdentity', identity);
+}
+
+export async function clearLocalSession() {
+  const db = await getDB();
+  const tx = db.transaction([...CACHE_STORE_NAMES, 'outbox'], 'readwrite');
+  for (const storeName of CACHE_STORE_NAMES) {
+    if (tx.objectStoreNames.contains(storeName)) await tx.objectStore(storeName).clear();
+  }
+  if (tx.objectStoreNames.contains('outbox')) await tx.objectStore('outbox').clear();
+  await tx.done;
+  localStorage.removeItem('activeSessionIdentity');
+}
 
 function ensureStore(db, name, options) {
   if (!db.objectStoreNames.contains(name)) {
@@ -28,6 +73,8 @@ export async function getDB() {
       ensureStore(db, 'territories', { keyPath: '_id' });
       ensureStore(db, 'eventRsvps', { keyPath: '_id' });
       ensureStore(db, 'departmentDuties', { keyPath: '_id' });
+      ensureStore(db, 'attendanceRegisters', { keyPath: '_id' });
+      ensureStore(db, 'callCenterTasks', { keyPath: 'sourceKey' });
 
       // Append-only local logs — written locally immediately, synced
       // opportunistically, never overwritten.
@@ -60,10 +107,13 @@ export async function getDB() {
 // in that store with the server's real record (real _id and all).
 export async function queueWrite({ method, url, body, localStore, tempId }) {
   const db = await getDB();
+  const token = localStorage.getItem('token') || '';
+  const sessionId = getSessionIdentity(token);
   const entry = {
     method,
     url,
     body,
+    sessionId,
     createdAt: Date.now(),
     synced: false,
     failed: false,
@@ -100,9 +150,11 @@ async function runSync() {
   const db = await getDB();
   const all = await db.getAll('outbox');
   const pending = all.filter((item) => !item.synced);
+  const currentSessionId = getSessionIdentity(localStorage.getItem('token') || '');
 
   for (const item of pending) {
     if (item.failed) continue; // already determined this won't succeed on retry
+    if (item.sessionId && item.sessionId !== currentSessionId) continue;
 
     try {
       const res = await fetch(item.url, {
@@ -156,6 +208,18 @@ export async function getOutboxStatus() {
   const pending = all.filter((i) => !i.synced && !i.failed).length;
   const failed = all.filter((i) => i.failed).length;
   return { pending, failed };
+}
+
+export async function retryFailedOutbox() {
+  const db = await getDB();
+  const all = await db.getAll('outbox');
+  const failed = all.filter((item) => !item.synced && item.failed);
+  for (const item of failed) {
+    item.failed = false;
+    await db.put('outbox', item);
+  }
+  await syncOutbox();
+  return getOutboxStatus();
 }
 
 // Call once at app startup to auto-sync whenever connectivity returns.

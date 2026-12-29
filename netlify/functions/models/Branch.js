@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 
 const BranchSchema = new mongoose.Schema(
   {
+    clientOperationId: { type: String, unique: true, sparse: true },
+    identityKey: { type: String, trim: true, sparse: true },
     church: { type: mongoose.Schema.Types.ObjectId, ref: 'Church', required: true },
     name: { type: String, required: true }, // "Wilkinson Road", "Freetown"
     type: { type: String, enum: ['branch', 'fellowship'], required: true },
@@ -34,6 +36,11 @@ const BranchSchema = new mongoose.Schema(
     adminUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   },
   { timestamps: true }
+);
+
+BranchSchema.index(
+  { church: 1, identityKey: 1 },
+  { unique: true, partialFilterExpression: { identityKey: { $type: 'string' } } }
 );
 
 module.exports =

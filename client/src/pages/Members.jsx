@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { loadMembers, createMember } from '../lib/members';
 import { getDB } from '../lib/db';
 import BranchPicker from '../components/BranchPicker';
@@ -15,16 +15,19 @@ const inputStyle = {
 };
 
 export default function Members() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [members, setMembers] = useState([]);
   const [branchNames, setBranchNames] = useState({});
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(() => searchParams.get('q') || '');
   const [status, setStatus] = useState('');
   const [showForm, setShowForm] = useState(false);
 
   useEffect(() => {
-    refresh();
+    const query = searchParams.get('q') || '';
+    setQ(query);
+    refresh(query);
     loadBranchNames();
-  }, [status]);
+  }, [status, searchParams]);
 
   async function loadBranchNames() {
     // A global directory needs to show WHICH branch each result belongs
@@ -36,14 +39,19 @@ export default function Members() {
     setBranchNames(Object.fromEntries(branches.map((b) => [b._id, b.name])));
   }
 
-  async function refresh() {
-    const results = await loadMembers({ q, status: status || undefined });
+  async function refresh(query = q) {
+    const results = await loadMembers({
+      q: query,
+      status: status || undefined,
+      onCached: setMembers,
+    });
     setMembers(results);
   }
 
   async function handleSearchSubmit(e) {
     e.preventDefault();
-    refresh();
+    const query = q.trim();
+    setSearchParams(query ? { q: query } : {});
   }
 
   async function handleCreate(form) {
@@ -132,7 +140,19 @@ function NewMemberForm({ onCancel, onSubmit }) {
   const [form, setForm] = useState({ firstName: '', lastName: '', phone: '', status: 'visitor', branch: '' });
 
   return (
-    <div className="card" style={{ marginBottom: 16 }}>
+    <form
+      className="card"
+      style={{ marginBottom: 16 }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit({
+          ...form,
+          firstName: form.firstName.trim(),
+          lastName: form.lastName.trim(),
+          phone: form.phone.trim(),
+        });
+      }}
+    >
       <h2 style={{ marginBottom: 14 }}>Add member</h2>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
         <Field label="First name">
@@ -155,14 +175,14 @@ function NewMemberForm({ onCancel, onSubmit }) {
         </Field>
       </div>
       <div style={{ display: 'flex', gap: 8 }}>
-        <button className="btn btn-primary" onClick={() => onSubmit(form)} disabled={!form.firstName || !form.lastName || !form.branch}>
+        <button type="submit" className="btn btn-primary" disabled={!form.firstName.trim() || !form.lastName.trim() || !form.branch}>
           Add member
         </button>
-        <button className="btn btn-secondary" onClick={onCancel}>
+        <button type="button" className="btn btn-secondary" onClick={onCancel}>
           Cancel
         </button>
       </div>
-    </div>
+    </form>
   );
 }
 

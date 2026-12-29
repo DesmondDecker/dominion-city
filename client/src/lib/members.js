@@ -2,15 +2,28 @@ import { getDB, queueWrite } from './db';
 
 // Read local cache first, refresh from server when online. `q` filters
 // client-side against the cache too, so search still works offline.
-export async function loadMembers({ q, status } = {}) {
+export async function loadMembers({ q, status, branchId, departmentId, onCached } = {}) {
   const db = await getDB();
   let local = await db.getAll('members');
+  onCached?.(filterLocal(local, { q, status, branchId, departmentId }));
 
   if (navigator.onLine) {
+    if (branchId && !q && !status && !departmentId) {
+      const cachedBranch = local.filter((member) => String(member.branch) === String(branchId));
+      if (cachedBranch.length) {
+        refreshMembersFromServer({ branchId }, db, local).catch((error) => {
+          console.warn('Could not refresh the cached member roster.', error);
+        });
+        return cachedBranch;
+      }
+    }
+
     try {
       const params = new URLSearchParams();
       if (q) params.set('q', q);
       if (status) params.set('status', status);
+      if (branchId) params.set('branchId', branchId);
+      if (departmentId) params.set('departmentId', departmentId);
       const res = await fetch(`/api/members?${params.toString()}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
       });
@@ -26,17 +39,44 @@ export async function loadMembers({ q, status } = {}) {
     }
   }
 
-  return filterLocal(local, { q, status });
+  return filterLocal(local, { q, status, branchId, departmentId });
 }
 
-function filterLocal(members, { q, status }) {
+async function refreshMembersFromServer(filters, db, local) {
+  const params = new URLSearchParams();
+  if (filters.branchId) params.set('branchId', filters.branchId);
+  const response = await fetch(`/api/members?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+  });
+  if (!response.ok) throw new Error(`Could not refresh members (${response.status}).`);
+  const fresh = await response.json();
+  if (!Array.isArray(fresh)) throw new Error('The server returned an invalid member list.');
+
+  const freshIds = new Set(fresh.map((member) => String(member._id)));
+  const pendingLocal = local.filter((member) =>
+    String(member.branch) === String(filters.branchId) &&
+    (member.pendingSync || String(member._id).startsWith('local-')) &&
+    !freshIds.has(String(member._id))
+  );
+  const tx = db.transaction('members', 'readwrite');
+  for (const member of fresh) await tx.store.put(member);
+  await tx.done;
+  window.dispatchEvent(new CustomEvent('dominion:members-refreshed', {
+    detail: { branchId: filters.branchId, members: [...fresh, ...pendingLocal] },
+  }));
+}
+
+function filterLocal(members, { q, status, branchId, departmentId }) {
   let result = members;
   if (status) result = result.filter((m) => m.status === status);
+  if (branchId) result = result.filter((m) => m.branch === branchId);
+  if (departmentId) result = result.filter((m) => (m.departments || []).includes(departmentId));
   if (q) {
     const needle = q.trim().toLowerCase();
     result = result.filter(
       (m) =>
         `${m.firstName} ${m.lastName}`.toLowerCase().includes(needle) ||
+        String(m._id).toLowerCase().includes(needle) ||
         (m.phone || '').includes(needle)
     );
   }
@@ -50,12 +90,14 @@ export async function createMember(payload) {
   const db = await getDB();
   const tempId = `local-${crypto.randomUUID()}`;
   const localRecord = { ...payload, _id: tempId, pendingSync: true };
+  const operationId = crypto.randomUUID();
+  const requestPayload = { ...payload, clientOperationId: operationId };
 
   await db.put('members', localRecord);
   await queueWrite({
     method: 'POST',
     url: '/api/members',
-    body: payload,
+    body: requestPayload,
     localStore: 'members',
     tempId,
   });

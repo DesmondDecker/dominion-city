@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const { connectDB } = require('./lib/db');
 const { requireAuth, assertBranchAccess } = require('./lib/auth');
 const CheckIn = require('./models/CheckIn');
@@ -30,10 +31,22 @@ exports.handler = async (event) => {
         dateQuery = { $gte: start, $lt: end };
       }
 
-      const checkins = await CheckIn.find({
+      const checkinQuery = {
         branch: params.branchId,
         serviceDate: dateQuery,
-      }).sort({ createdAt: -1 });
+      };
+      if (params.serviceName === 'Sunday Service') {
+        checkinQuery.$and = [{ $or: [{ serviceName: params.serviceName }, { serviceName: { $exists: false } }] }];
+      } else if (params.serviceName) {
+        checkinQuery.serviceName = params.serviceName;
+      }
+      if (params.serviceTime === '09:00' && params.serviceName === 'Sunday Service') {
+        checkinQuery.$and ||= [];
+        checkinQuery.$and.push({ $or: [{ serviceTime: params.serviceTime }, { serviceTime: { $exists: false } }] });
+      } else if (params.serviceTime) {
+        checkinQuery.serviceTime = params.serviceTime;
+      }
+      const checkins = await CheckIn.find(checkinQuery).sort({ createdAt: -1 });
 
       // Net out reversals: a reversal marker never counts itself, and
       // whatever it points at (by clientEventId) is excluded too — the
@@ -46,6 +59,85 @@ exports.handler = async (event) => {
 
     if (event.httpMethod === 'POST') {
       const payload = JSON.parse(event.body || '{}');
+      if (Array.isArray(payload.checkins)) {
+        if (payload.checkins.length === 0) {
+          return { statusCode: 200, body: JSON.stringify([]) };
+        }
+
+        const clientEventIds = new Set();
+        const memberIds = new Set();
+        const branchIds = new Set();
+        for (const checkin of payload.checkins) {
+          if (
+            !checkin ||
+            !mongoose.isValidObjectId(checkin.branch) ||
+            !mongoose.isValidObjectId(checkin.member) ||
+            typeof checkin.clientEventId !== 'string' ||
+            !checkin.clientEventId ||
+            clientEventIds.has(checkin.clientEventId)
+          ) {
+            return { statusCode: 400, body: JSON.stringify({ error: 'Batch check-ins must have unique event IDs and include branch and member' }) };
+          }
+          assertBranchAccess(authUser, checkin.branch);
+          clientEventIds.add(checkin.clientEventId);
+          memberIds.add(String(checkin.member));
+          branchIds.add(String(checkin.branch));
+        }
+
+        const validMembers = await Member.find({
+          _id: { $in: [...memberIds] },
+          branch: { $in: [...branchIds] },
+        }).select('_id branch');
+        const validMemberBranches = new Set(validMembers.map((member) => `${member.branch}:${member._id}`));
+        if (payload.checkins.some((checkin) => !validMemberBranches.has(`${checkin.branch}:${checkin.member}`))) {
+          return { statusCode: 400, body: JSON.stringify({ error: 'Every check-in member must belong to its selected branch' }) };
+        }
+
+        const existing = await CheckIn.find({ clientEventId: { $in: [...clientEventIds] } });
+        const existingById = new Map(existing.map((checkin) => [checkin.clientEventId, checkin]));
+        for (const checkin of payload.checkins) {
+          const previous = existingById.get(checkin.clientEventId);
+          if (
+            previous &&
+            (String(previous.branch) !== String(checkin.branch) ||
+              String(previous.member) !== String(checkin.member) ||
+              String(previous.event || '') !== String(checkin.event || '') ||
+              new Date(previous.serviceDate).getTime() !== new Date(checkin.serviceDate).getTime() ||
+              (previous.serviceName || 'Sunday Service') !== (checkin.serviceName || 'Sunday Service') ||
+              (previous.serviceTime || '09:00') !== (checkin.serviceTime || '09:00') ||
+              (previous.reversalOf || '') !== (checkin.reversalOf || ''))
+          ) {
+            return { statusCode: 409, body: JSON.stringify({ error: 'A clientEventId cannot be reused for a different check-in' }) };
+          }
+        }
+        const existingIds = new Set(existingById.keys());
+        const newCheckins = payload.checkins
+          .filter((checkin) => !existingIds.has(checkin.clientEventId))
+          .map((checkin) => ({ ...checkin, checkedInBy: authUser.userId }));
+
+        if (newCheckins.length > 0) {
+          await CheckIn.insertMany(newCheckins);
+          const latestByMember = new Map();
+          for (const checkin of newCheckins) {
+            if (checkin.reversalOf) continue;
+            const previous = latestByMember.get(String(checkin.member));
+            if (!previous || new Date(checkin.serviceDate) > new Date(previous)) {
+              latestByMember.set(String(checkin.member), checkin.serviceDate);
+            }
+          }
+          const updates = [...latestByMember].map(([memberId, serviceDate]) => ({
+            updateOne: {
+              filter: { _id: memberId },
+              update: { $max: { lastAttendedAt: serviceDate } },
+            },
+          }));
+          if (updates.length > 0) await Member.bulkWrite(updates);
+        }
+
+        const saved = await CheckIn.find({ clientEventId: { $in: [...clientEventIds] } });
+        return { statusCode: 200, body: JSON.stringify(saved) };
+      }
+
       if (!payload.branch || !payload.member || !payload.clientEventId) {
         return { statusCode: 400, body: JSON.stringify({ error: 'branch, member, and clientEventId are required' }) };
       }
@@ -58,7 +150,11 @@ exports.handler = async (event) => {
         return { statusCode: 200, body: JSON.stringify(existing) };
       }
 
-      const checkin = await CheckIn.create({ ...payload, checkedInBy: authUser.userId });
+      const checkin = await CheckIn.create({
+        ...payload,
+        serviceDate: payload.serviceDate || new Date(),
+        checkedInBy: authUser.userId,
+      });
 
       // A reversal shouldn't push lastAttendedAt forward — it's
       // undoing an attendance record, not creating a new one. Known,

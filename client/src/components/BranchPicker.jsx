@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getDB } from '../lib/db';
+import { getCurrentUser } from '../lib/session';
 
 const inputStyle = {
   width: '100%',
@@ -14,16 +15,23 @@ export default function BranchPicker({ value, onChange }) {
 
   useEffect(() => {
     (async () => {
+      const currentUser = getCurrentUser();
+      const allowedBranches = currentUser?.role === 'national_admin'
+        ? null
+        : new Set((currentUser?.branches || []).map(String));
+      const filterBranches = (items) => allowedBranches === null
+        ? items
+        : items.filter((branch) => allowedBranches.has(String(branch._id)));
       const db = await getDB();
       const local = await db.getAll('branches');
-      setBranches(local);
+      setBranches(filterBranches(local));
 
       if (navigator.onLine) {
         try {
           const res = await fetch('/api/branches', {
             headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
           });
-          if (res.ok) setBranches(await res.json());
+          if (res.ok) setBranches(filterBranches(await res.json()));
         } catch {
           // stay on local cache
         }

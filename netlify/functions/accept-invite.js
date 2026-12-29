@@ -12,8 +12,11 @@ exports.handler = async (event) => {
     if (event.httpMethod === 'GET') {
       // Used by the accept-invite page to show who's being invited
       // before asking for a password.
-      if (!params.token) return { statusCode: 400, body: JSON.stringify({ error: 'token is required' }) };
-      const invite = await StaffInvite.findOne({ token: params.token });
+      const code = String(params.code || params.token || '').trim().toUpperCase();
+      if (!code) return { statusCode: 400, body: JSON.stringify({ error: 'Invite code is required' }) };
+      const invite = await StaffInvite.findOne({
+        $or: [{ code }, ...(params.token ? [{ token: params.token }] : [])],
+      });
       if (!invite) return { statusCode: 404, body: JSON.stringify({ error: 'Invite not found' }) };
       if (invite.acceptedAt) return { statusCode: 410, body: JSON.stringify({ error: 'This invite has already been used' }) };
       if (invite.expiresAt < new Date()) return { statusCode: 410, body: JSON.stringify({ error: 'This invite has expired' }) };
@@ -22,12 +25,16 @@ exports.handler = async (event) => {
     }
 
     if (event.httpMethod === 'POST') {
-      const { token, password } = JSON.parse(event.body || '{}');
-      if (!token || !password || password.length < 8) {
-        return { statusCode: 400, body: JSON.stringify({ error: 'token and a password (8+ characters) are required' }) };
+      const payload = JSON.parse(event.body || '{}');
+      const code = String(payload.code || payload.token || '').trim().toUpperCase();
+      const password = payload.password;
+      if (!code || !password || password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
+        return { statusCode: 400, body: JSON.stringify({ error: 'Invite code and a password (8–72 UTF-8 bytes) are required' }) };
       }
 
-      const invite = await StaffInvite.findOne({ token });
+      const invite = await StaffInvite.findOne({
+        $or: [{ code }, ...(payload.token ? [{ token: payload.token }] : [])],
+      });
       if (!invite) return { statusCode: 404, body: JSON.stringify({ error: 'Invite not found' }) };
       if (invite.acceptedAt) return { statusCode: 410, body: JSON.stringify({ error: 'This invite has already been used' }) };
       if (invite.expiresAt < new Date()) return { statusCode: 410, body: JSON.stringify({ error: 'This invite has expired' }) };

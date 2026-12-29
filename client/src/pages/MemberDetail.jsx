@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { getMember, updateMember, deleteMember } from '../lib/members';
 import { getDB } from '../lib/db';
+import { loadRangeCheckins } from '../lib/checkIn';
+import { loadCallCenterQueue } from '../lib/callCenter';
 import BranchPicker from '../components/BranchPicker';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 const STATUS_BADGE = { member: 'good', 'at-risk': 'warn', visitor: 'new' };
 const inputStyle = {
@@ -21,11 +24,61 @@ export default function MemberDetail() {
   const [transferTo, setTransferTo] = useState('');
   const [transferring, setTransferring] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [attendanceHistory, setAttendanceHistory] = useState([]);
+  const [attendanceHistoryError, setAttendanceHistoryError] = useState('');
+  const [followUpTask, setFollowUpTask] = useState(null);
+  const [followUpHistoryError, setFollowUpHistoryError] = useState('');
 
   useEffect(() => {
     getMember(id).then(setMember);
     loadBranchNames();
   }, [id]);
+
+  useEffect(() => {
+    if (!member) return undefined;
+    let active = true;
+    const end = new Date();
+    const start = new Date(end);
+    start.setFullYear(start.getFullYear() - 1);
+    start.setHours(0, 0, 0, 0);
+
+    loadRangeCheckins(member.branch, start.toISOString(), end.toISOString())
+      .then((records) => {
+        if (active) {
+          setAttendanceHistory(
+            records
+              .filter((record) => String(record.member) === String(member._id))
+              .sort((a, b) => new Date(b.serviceDate) - new Date(a.serviceDate))
+          );
+          setAttendanceHistoryError('');
+        }
+      })
+      .catch((error) => {
+        if (active) setAttendanceHistoryError(error.message || 'Could not load attendance history.');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [member?._id, member?.branch]);
+
+  useEffect(() => {
+    if (!member) return undefined;
+    let active = true;
+    loadCallCenterQueue({ branchId: member.branch })
+      .then(({ tasks }) => {
+        if (!active) return;
+        setFollowUpTask(tasks.find((task) => task.sourceKey === `member:${member._id}`) || null);
+        setFollowUpHistoryError('');
+      })
+      .catch((error) => {
+        if (active) setFollowUpHistoryError(error.message || 'Could not load follow-up history.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [member?._id, member?.branch]);
 
   async function loadBranchNames() {
     const db = await getDB();
@@ -56,10 +109,9 @@ export default function MemberDetail() {
   }
 
   async function handleDelete() {
-    if (confirm(`Are you sure you want to delete member "${member.firstName} ${member.lastName}"?`)) {
-      await deleteMember(id);
-      navigate('/members');
-    }
+    await deleteMember(id);
+    setShowDeleteConfirm(false);
+    navigate('/members');
   }
 
   if (!member) {
@@ -92,7 +144,7 @@ export default function MemberDetail() {
           <button
             className="btn btn-secondary"
             style={{ color: 'var(--warn-text, #c0392b)' }}
-            onClick={handleDelete}
+            onClick={() => setShowDeleteConfirm(true)}
           >
             Delete member
           </button>
@@ -106,6 +158,14 @@ export default function MemberDetail() {
           onSubmit={handleEdit}
         />
       )}
+      <ConfirmDialog
+        open={showDeleteConfirm}
+        title="Delete member?"
+        message={`This removes "${member.firstName} ${member.lastName}" from the directory. Their attendance and service history may remain in audit records.`}
+        confirmLabel="Delete member"
+        onCancel={() => setShowDeleteConfirm(false)}
+        onConfirm={handleDelete}
+      />
 
       <div className="card" style={{ maxWidth: 480, marginBottom: 20 }}>
         <h2 style={{ marginBottom: 14 }}>Details</h2>
@@ -126,6 +186,83 @@ export default function MemberDetail() {
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 20 }}>
+        <h2 style={{ marginBottom: 4 }}>Attendance history</h2>
+        <p style={{ color: 'var(--ink-500)', fontSize: 13, marginBottom: 12 }}>
+          {attendanceHistory.length} check-in{attendanceHistory.length === 1 ? '' : 's'} in the last 12 months
+        </p>
+        {attendanceHistoryError ? (
+          <p role="alert" style={{ color: 'var(--warn-text)' }}>{attendanceHistoryError}</p>
+        ) : attendanceHistory.length === 0 ? (
+          <p style={{ color: 'var(--ink-500)' }}>No attendance recorded in the last 12 months.</p>
+        ) : (
+          <div className="table-scroll">
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <thead>
+                <tr style={{ textAlign: 'left', color: 'var(--ink-500)', fontSize: 12 }}>
+                  <th style={{ padding: '10px 12px' }}>Service date</th>
+                  <th style={{ padding: '10px 12px' }}>Service</th>
+                  <th style={{ padding: '10px 12px' }}>Recorded</th>
+                </tr>
+              </thead>
+              <tbody>
+                {attendanceHistory.slice(0, 25).map((record) => (
+                  <tr key={record.clientEventId} style={{ borderTop: '1px solid var(--line)' }}>
+                    <td style={{ padding: '10px 12px' }}>{new Date(record.serviceDate).toLocaleDateString()}</td>
+                    <td style={{ padding: '10px 12px' }}>{record.serviceName || 'Sunday Service'}</td>
+                    <td style={{ padding: '10px 12px' }}>{record.createdAt ? new Date(record.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="card" style={{ marginBottom: 20 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+          <div>
+            <h2 style={{ marginBottom: 4 }}>Follow-up history</h2>
+            <p style={{ color: 'var(--ink-500)', fontSize: 13 }}>
+              {followUpTask?.status === 'open'
+                ? `Next action: ${followUpTask.reason || 'Follow-up'} · ${followUpTask.dueAt ? new Date(followUpTask.dueAt).toLocaleDateString() : 'No date set'}`
+                : followUpTask?.status === 'completed' ? 'Follow-up resolved' : 'No follow-up activity recorded.'}
+            </p>
+          </div>
+          <Link className="btn btn-primary" to={`/call-center?memberId=${encodeURIComponent(member._id)}`}>
+            Schedule follow-up
+          </Link>
+        </div>
+        {followUpHistoryError ? (
+          <p role="alert" style={{ color: 'var(--warn-text)' }}>{followUpHistoryError}</p>
+        ) : followUpTask?.interactions?.length ? (
+          <div className="table-scroll">
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <thead>
+                <tr style={{ textAlign: 'left', color: 'var(--ink-500)', fontSize: 12 }}>
+                  <th style={{ padding: '10px 12px' }}>Contact date</th>
+                  <th style={{ padding: '10px 12px' }}>Outcome</th>
+                  <th style={{ padding: '10px 12px' }}>Notes</th>
+                  <th style={{ padding: '10px 12px' }}>Next action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {followUpTask.interactions.slice().reverse().slice(0, 25).map((interaction) => (
+                  <tr key={interaction.clientEventId || interaction.calledAt} style={{ borderTop: '1px solid var(--line)' }}>
+                    <td style={{ padding: '10px 12px' }}>{interaction.calledAt ? new Date(interaction.calledAt).toLocaleString() : '—'}</td>
+                    <td style={{ padding: '10px 12px' }}>{interaction.outcome?.replaceAll('_', ' ') || '—'}</td>
+                    <td style={{ padding: '10px 12px' }}>{interaction.notes || '—'}</td>
+                    <td style={{ padding: '10px 12px' }}>{interaction.nextFollowUpAt ? new Date(interaction.nextFollowUpAt).toLocaleDateString() : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : !followUpHistoryError ? (
+          <p style={{ color: 'var(--ink-500)' }}>No calls have been logged yet.</p>
+        ) : null}
       </div>
 
       <div className="card" style={{ maxWidth: 480, marginBottom: 20 }}>

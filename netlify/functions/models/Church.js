@@ -3,6 +3,12 @@ const mongoose = require('mongoose');
 const ChurchSchema = new mongoose.Schema(
   {
     name: { type: String, required: true }, // e.g. "Dominion City Church"
+    legalName: String,
+    website: String,
+    country: String,
+    region: String,
+    address: String,
+    primaryBranch: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null },
     logoUrl: String,
     faviconUrl: String,
     brandColors: {

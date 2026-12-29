@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { loadChurchId } from '../lib/church';
+import { activateSession } from '../lib/db';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -39,10 +39,8 @@ export default function Login() {
         return;
       }
       const data = await res.json();
+      await activateSession(data.token);
       localStorage.setItem('token', data.token);
-      // Pre-warm the church ID cache so every page works immediately
-      // after login without needing to visit Branches first.
-      await loadChurchId().catch(() => {});
       window.location.href = '/';
     } catch {
       setError('Could not reach the server. Check your connection and try again.');
@@ -115,6 +113,12 @@ export default function Login() {
         <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: 8 }} disabled={loading}>
           {loading ? 'Signing in…' : 'Sign in'}
         </button>
+        <a
+          href="/accept-invite"
+          style={{ display: 'block', marginTop: 14, fontSize: 13, textAlign: 'center', color: 'var(--blue-600)' }}
+        >
+          Have an invite code?
+        </a>
 
         <p style={{ fontSize: 12, color: 'var(--ink-500)', marginTop: 16 }}>
           Once signed in, this app works offline — your session stays active for 30 days.

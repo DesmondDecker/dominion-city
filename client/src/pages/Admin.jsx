@@ -4,6 +4,8 @@ import { loadAdminStats } from '../lib/adminStats';
 import { ensureChurchId } from '../lib/church';
 import BranchPicker from '../components/BranchPicker';
 import MiniBarChart from '../components/MiniBarChart';
+import { getCurrentUser } from '../lib/session';
+import { Navigate } from 'react-router-dom';
 
 const inputStyle = {
   width: '100%',
@@ -24,25 +26,78 @@ const ROLES = [
 ];
 
 export default function Admin() {
+  const user = getCurrentUser();
+  if (!['national_admin', 'branch_admin'].includes(user?.role)) {
+    return <Navigate to="/" replace />;
+  }
+  const allowedRoles = user.role === 'national_admin'
+    ? ROLES
+    : ROLES.filter(([value]) => ['branch_admin', 'fellowship_leader', 'department_head', 'campus_staff', 'checkin_volunteer'].includes(value));
   const [stats, setStats] = useState(null);
-  const [statsError, setStatsError] = useState(false);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsError, setStatsError] = useState('');
   const [invites, setInvites] = useState([]);
   const [form, setForm] = useState({ name: '', email: '', role: 'campus_staff', branch: '' });
   const [status, setStatus] = useState(null);
   const [sending, setSending] = useState(false);
+  const [generatedCode, setGeneratedCode] = useState('');
 
   useEffect(() => {
-    refresh();
+    let active = true;
+
+    async function initialRefresh() {
+      setStatsLoading(true);
+      try {
+        const [nextStats, nextInvites] = await Promise.all([loadAdminStats(), loadInvites()]);
+        if (!active) return;
+        setStats(nextStats);
+        setInvites(nextInvites);
+        setStatsError(nextStats ? '' : 'Could not load dashboard data.');
+      } catch (err) {
+        if (!active) return;
+        setStats(null);
+        setInvites([]);
+        setStatsError(err?.message || 'Could not load dashboard data.');
+      } finally {
+        if (active) setStatsLoading(false);
+      }
+    }
+
+    initialRefresh();
+    return () => {
+      active = false;
+    };
   }, []);
 
   async function refresh() {
-    const s = await loadAdminStats();
-    setStats(s);
-    setStatsError(!s);
-    setInvites(await loadInvites());
+    setStatsLoading(true);
+    try {
+      const [s, nextInvites] = await Promise.all([loadAdminStats(), loadInvites()]);
+      setStats(s);
+      setInvites(nextInvites);
+      setStatsError(s ? '' : 'Could not load dashboard data.');
+    } catch (err) {
+      setStatsError(err?.message || 'Could not load dashboard data.');
+    } finally {
+      setStatsLoading(false);
+    }
+  }
+
+  function resetDashboard() {
+    refresh();
   }
 
   async function handleInvite() {
+    const name = form.name.trim();
+    const email = form.email.trim().toLowerCase();
+    if (!name || !email) {
+      setStatus({ ok: false, message: 'Enter a name and email address.' });
+      return;
+    }
+    if (user.role === 'branch_admin' && !form.branch) {
+      setStatus({ ok: false, message: 'Select the branch this staff member will serve.' });
+      return;
+    }
     const church = await ensureChurchId();
     if (!navigator.onLine) {
       setStatus({ ok: false, message: "You're offline — invites need a connection to send. Try again once you're back online." });
@@ -53,19 +108,13 @@ export default function Admin() {
     try {
       const result = await sendInvite({
         ...(church ? { church } : {}),
-        name: form.name,
-        email: form.email,
+        name,
+        email,
         role: form.role,
         branches: form.branch ? [form.branch] : [],
       });
-      if (result.emailStatus.startsWith('sent_via_')) {
-        setStatus({ ok: true, message: `Invite sent (via ${result.emailStatus.replace('sent_via_', '')}).` });
-      } else {
-        setStatus({
-          ok: false,
-          message: `Invite created, but the email couldn't be sent. Share this link directly: ${result.acceptUrl}`,
-        });
-      }
+      setGeneratedCode(result.code);
+      setStatus({ ok: true, message: 'Invite code created. Give this code to the new staff member manually.' });
       setForm({ name: '', email: '', role: 'campus_staff', branch: '' });
       refresh();
     } catch (err) {
@@ -88,8 +137,18 @@ export default function Admin() {
           Analytics need a connection — this page doesn't work offline like the rest of the app.
         </p>
       )}
+      {statsLoading && (
+        <p style={{ color: 'var(--ink-500)', fontSize: 13, marginBottom: 16 }} role="status">
+          Loading dashboard data…
+        </p>
+      )}
       {statsError && navigator.onLine && (
-        <p style={{ color: 'var(--warn-text)', fontSize: 13, marginBottom: 16 }}>Couldn't load analytics.</p>
+        <p style={{ color: 'var(--warn-text)', fontSize: 13, marginBottom: 16 }}>
+          {statsError}{' '}
+          <button type="button" className="btn btn-secondary" onClick={resetDashboard} style={{ marginLeft: 8 }}>
+            Retry
+          </button>
+        </p>
       )}
 
       {stats && (
@@ -159,20 +218,38 @@ export default function Admin() {
       )}
 
       <div className="card" style={{ maxWidth: 520, marginBottom: 24 }}>
-        <h2 style={{ marginBottom: 14 }}>Invite staff</h2>
+        <h2 style={{ marginBottom: 14 }}>Invite staff by code</h2>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
           <input style={inputStyle} placeholder="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           <input style={inputStyle} placeholder="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           <select style={inputStyle} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-            {ROLES.map(([value, label]) => (
+            {allowedRoles.map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
           </select>
           <BranchPicker value={form.branch} onChange={(branch) => setForm({ ...form, branch })} />
         </div>
         <button className="btn btn-primary" onClick={handleInvite} disabled={!form.name || !form.email || sending}>
-          {sending ? 'Sending…' : 'Send invite'}
+          {sending ? 'Generating…' : 'Generate invite code'}
         </button>
+        {generatedCode && (
+          <div style={{ marginTop: 14, padding: 12, border: '1px solid var(--line)', borderRadius: 8, background: 'var(--blue-100)' }}>
+            <p style={{ fontSize: 12, color: 'var(--ink-500)', marginBottom: 6 }}>Give this code to the staff member</p>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <strong style={{ fontSize: 22, letterSpacing: '0.16em', color: 'var(--navy-900)' }}>{generatedCode}</strong>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={async () => {
+                  await navigator.clipboard?.writeText(generatedCode);
+                  setStatus({ ok: true, message: 'Invite code copied.' });
+                }}
+              >
+                Copy code
+              </button>
+            </div>
+          </div>
+        )}
         {status && (
           <p style={{ marginTop: 12, fontSize: 13, color: status.ok ? 'var(--good-text)' : 'var(--warn-text)' }}>
             {status.message}
@@ -189,6 +266,19 @@ export default function Admin() {
               <span>{inv.name} · {inv.email}</span>
               <span className="badge new" style={{ textTransform: 'capitalize' }}>{inv.role.replace('_', ' ')}</span>
             </div>
+            {inv.code && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 }}>
+                <strong style={{ letterSpacing: '0.12em' }}>{inv.code}</strong>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ padding: '3px 8px', fontSize: 12 }}
+                  onClick={() => navigator.clipboard?.writeText(inv.code)}
+                >
+                  Copy
+                </button>
+              </div>
+            )}
             <p style={{ fontSize: 12, color: 'var(--ink-500)', marginTop: 2 }}>
               Expires {new Date(inv.expiresAt).toLocaleDateString()}
             </p>

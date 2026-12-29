@@ -47,19 +47,21 @@ export async function convertContactToMember(contact, branchId) {
   return member;
 }
 
-export async function logContact({ departmentId, name, phone, location, outcome, followUpNeeded, notes }) {
+export async function logContact({ departmentId, branchId, name, phone, location, outcome, followUpNeeded, followUpDate, notes }) {
   const db = await getDB();
   const clientEventId = crypto.randomUUID();
 
   const entry = {
     clientEventId,
     department: departmentId,
+    ...(branchId ? { branch: branchId } : {}),
     contactedAt: new Date().toISOString(),
     name,
     phone,
     location,
     outcome: outcome || 'interested',
     followUpNeeded: followUpNeeded !== false,
+    followUpDate: followUpDate || null,
     notes,
   };
 

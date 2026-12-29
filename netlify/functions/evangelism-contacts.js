@@ -1,5 +1,5 @@
 const { connectDB } = require('./lib/db');
-const { requireAuth } = require('./lib/auth');
+const { requireAuth, assertBranchAccess } = require('./lib/auth');
 const Department = require('./models/Department');
 const EvangelismContact = require('./models/EvangelismContact');
 
@@ -36,13 +36,23 @@ exports.handler = async (event) => {
       if (!canAccessDepartment(authUser, dept)) {
         return { statusCode: 403, body: JSON.stringify({ error: 'Not authorized for this department' }) };
       }
+      if (payload.branch) {
+        assertBranchAccess(authUser, payload.branch);
+        if (dept.scope !== 'national' && String(dept.branch) !== String(payload.branch)) {
+          return { statusCode: 400, body: JSON.stringify({ error: 'Outreach branch must match the department branch' }) };
+        }
+      }
 
       const existing = await EvangelismContact.findOne({ clientEventId: payload.clientEventId });
       if (existing) {
         return { statusCode: 200, body: JSON.stringify(existing) };
       }
 
-      const contact = await EvangelismContact.create({ ...payload, contactedBy: authUser.userId });
+      const contact = await EvangelismContact.create({
+        ...payload,
+        branch: payload.branch || dept.branch || null,
+        contactedBy: authUser.userId,
+      });
       return { statusCode: 201, body: JSON.stringify(contact) };
     }
 

@@ -1,11 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-const dns = require('dns');
-
-// Configure Node to use Google/Cloudflare DNS so SRV records for MongoDB Atlas resolve reliably
-try {
-  dns.setServers(['8.8.8.8', '1.1.1.1', '8.8.4.4']);
-} catch (e) {}
 
 function loadEnvFile(filePath) {
   if (!fs.existsSync(filePath)) return;
@@ -38,10 +32,6 @@ loadEnvFile(path.resolve(__dirname, '../../client/.env'));
 loadEnvFile(path.resolve(process.cwd(), '.env'));
 loadEnvFile(path.resolve(process.cwd(), 'client/.env'));
 
-// Hardcoded fallback for local development so it NEVER fails with undefined MONGODB_URI
-if (!process.env.MONGODB_URI) {
-  process.env.MONGODB_URI = 'mongodb+srv://desmonddecker684_db_user:PrFX02DIqQ0JYGYi@cluster0.k5zthxk.mongodb.net/dominion-city?retryWrites=true&w=majority&appName=Cluster0';
-}
 if (!process.env.JWT_SECRET) {
   process.env.JWT_SECRET = 'dev-secret-change-before-production';
 }
@@ -50,4 +40,3 @@ module.exports = {
   MONGODB_URI: process.env.MONGODB_URI,
   JWT_SECRET: process.env.JWT_SECRET,
 };
-

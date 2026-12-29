@@ -1,8 +1,4 @@
 require('./env');
-const dns = require('dns');
-try {
-  dns.setServers(['8.8.8.8', '1.1.1.1', '8.8.4.4']);
-} catch (e) {}
 const mongoose = require('mongoose');
 
 // Increase buffer timeout from default 10s to 45s so slow network handshakes don't abort queries
@@ -36,8 +32,8 @@ async function connectDB() {
 
   cached.promise = mongoose
     .connect(uri, {
-      serverSelectionTimeoutMS: 30000,
-      connectTimeoutMS: 30000,
+      serverSelectionTimeoutMS: 10000,
+      connectTimeoutMS: 10000,
       socketTimeoutMS: 45000,
       maxPoolSize: 10,
     })

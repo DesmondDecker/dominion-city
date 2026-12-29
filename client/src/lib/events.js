@@ -1,8 +1,9 @@
 import { getDB, queueWrite } from './db';
 
-export async function loadEvents({ status } = {}) {
+export async function loadEvents({ status, onCached } = {}) {
   const db = await getDB();
   const local = await db.getAll('events');
+  onCached?.(status ? local.filter((event) => event.status === status) : local);
 
   if (navigator.onLine) {
     try {
@@ -18,7 +19,9 @@ export async function loadEvents({ status } = {}) {
         await tx.done;
 
         const stillPending = local.filter((e) => e.pendingSync && String(e._id).startsWith('local-'));
-        return [...stillPending, ...fresh];
+        const result = [...stillPending, ...fresh];
+        onCached?.(status ? result.filter((event) => event.status === status) : result);
+        return result;
       }
     } catch {
       // fall through to local

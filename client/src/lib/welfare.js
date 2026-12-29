@@ -1,15 +1,17 @@
 import { getDB, queueWrite } from './db';
 
 // Cases: read local cache first, refresh from server when online.
-export async function loadCases() {
+export async function loadCases({ onCached } = {}) {
   const db = await getDB();
   const local = await db.getAll('welfareCases');
+  onCached?.(local);
 
   if (navigator.onLine) {
     try {
       const res = await fetch('/api/welfare-cases', {
         headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
       });
+      if (!res.ok) return local;
       const fresh = await res.json();
       const tx = db.transaction('welfareCases', 'readwrite');
       for (const c of fresh) await tx.store.put(c);
@@ -18,7 +20,9 @@ export async function loadCases() {
       // A case created offline moments ago may not have synced yet —
       // don't let it disappear from the list until it does.
       const stillPending = local.filter((c) => c.pendingSync && String(c._id).startsWith('local-'));
-      return [...stillPending, ...fresh];
+      const result = [...stillPending, ...fresh];
+      onCached?.(result);
+      return result;
     } catch {
       return local;
     }

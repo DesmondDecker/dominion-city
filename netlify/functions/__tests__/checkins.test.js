@@ -35,6 +35,29 @@ describe('checkins.js — idempotency and undo', () => {
     expect(updated.lastAttendedAt).toBeTruthy();
   });
 
+  test('batch check-ins are idempotent and update member attendance dates', async () => {
+    const checkin = {
+      branch: String(branch._id),
+      member: String(member._id),
+      serviceDate: new Date().toISOString(),
+      serviceName: 'Sunday Service',
+      clientEventId: 'batch-event-1',
+    };
+    const event = makeEvent({
+      method: 'POST',
+      token,
+      body: { checkins: [checkin] },
+    });
+
+    const first = await handler(event);
+    const retry = await handler(event);
+
+    expect(first.statusCode).toBe(200);
+    expect(JSON.parse(first.body)).toHaveLength(1);
+    expect(retry.statusCode).toBe(200);
+    expect(await CheckIn.countDocuments({ clientEventId: 'batch-event-1' })).toBe(1);
+  });
+
   test('regression: retrying the SAME clientEventId never creates a second record — this is the core offline-safety guarantee', async () => {
     const before = await CheckIn.countDocuments({ clientEventId: 'evt-1' });
     expect(before).toBe(1);

@@ -1,19 +1,17 @@
-@import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,wght@0,400;0,500;1,400&family=IBM+Plex+Sans:wght@400;500&display=swap');
-
 :root {
   /* Color — deep navy anchors the sidebar and headings, one working blue
      carries every interactive/active moment, everything else stays quiet
      white and paper. Status badges use desaturated tints, not saturated
      dots, so they read on a blue/white page instead of fighting it. */
-  --paper: #f6f9fc;
+  --paper: #f2f6fc;
   --white: #ffffff;
-  --navy-900: #0a2540;
-  --navy-700: #14406b;
-  --blue-600: #2d6cb0;
-  --blue-100: #e4eef9;
-  --ink-700: #26313d;
-  --ink-500: #5b6b7a;
-  --line: #d7e3ee;
+  --navy-900: #08264a;
+  --navy-700: #123e6a;
+  --blue-600: #1266d8;
+  --blue-100: #eaf3ff;
+  --ink-700: #243650;
+  --ink-500: #63758c;
+  --line: #d6e3f2;
 
   --good-bg: #e7f3ec;
   --good-text: #2f6e4b;
@@ -203,6 +201,11 @@ input:focus-visible {
   color: #fff;
   font-size: 18px;
   cursor: pointer;
+}
+
+.menu-toggle svg {
+  width: 20px;
+  height: 20px;
 }
 
 /* Grids that should collapse to a single column on narrow screens
