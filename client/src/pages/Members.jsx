@@ -68,19 +68,28 @@ export default function Members() {
     refresh();
   }
 
-  async function handleCsvSelected(event) {
+  async function handleImportFileSelected(event) {
     const file = event.target.files?.[0];
     setImportRows([]);
     setImportErrors([]);
     setImportSkipped([]);
     setImportNotice('');
     if (!file) return;
-    if (file.size > 1024 * 1024) {
-      setImportErrors(['CSV file must be 1 MB or smaller.']);
+    const extension = file.name.toLowerCase().split('.').pop();
+    if (!['csv', 'xlsx'].includes(extension)) {
+      setImportErrors(['Choose a .csv or .xlsx file.']);
+      return;
+    }
+    const isExcel = extension === 'xlsx';
+    const maxSize = isExcel ? 5 * 1024 * 1024 : 1024 * 1024;
+    if (file.size > maxSize) {
+      setImportErrors([`File must be ${isExcel ? '5 MB' : '1 MB'} or smaller.`]);
       return;
     }
     try {
-      const parsed = parseMemberCsv(await file.text());
+      const parsed = isExcel
+        ? await (await import('../lib/parseMemberExcel')).parseMemberExcel(file)
+        : parseMemberCsv(await file.text());
       setImportRows(parsed.rows);
       setImportErrors(parsed.errors);
       if (parsed.rows.length > 500) {
@@ -144,7 +153,7 @@ export default function Members() {
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn btn-secondary" onClick={() => setShowImport((open) => !open)}>
-            Import CSV
+            Import file
           </button>
           <button className="btn btn-primary" onClick={() => setShowForm(true)}>
             Add member
@@ -154,11 +163,11 @@ export default function Members() {
 
       {showImport && (
         <section className="card" style={{ marginBottom: 16 }}>
-          <h2 style={{ marginBottom: 8 }}>Import members from CSV</h2>
+          <h2 style={{ marginBottom: 8 }}>Import members from CSV or Excel</h2>
           <p style={{ color: 'var(--ink-500)', marginBottom: 12 }}>
             Choose a branch and upload up to 500 rows. Required columns: firstName and lastName.
             Optional columns: phone, email, status, dateOfBirth (YYYY-MM-DD), address, occupation.
-            Matching email or phone records are skipped; new rows default to member.
+            Upload a .csv or .xlsx file (the first worksheet is used). Matching email or phone records are skipped; new rows default to member.
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 12, marginBottom: 12 }}>
             <label>
@@ -166,8 +175,8 @@ export default function Members() {
               <BranchPicker value={importBranch} onChange={setImportBranch} />
             </label>
             <label>
-              <span style={{ display: 'block', fontSize: 13, color: 'var(--ink-500)', marginBottom: 6 }}>CSV file</span>
-              <input type="file" accept=".csv,text/csv" onChange={handleCsvSelected} />
+              <span style={{ display: 'block', fontSize: 13, color: 'var(--ink-500)', marginBottom: 6 }}>CSV or Excel file</span>
+              <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={handleImportFileSelected} />
             </label>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

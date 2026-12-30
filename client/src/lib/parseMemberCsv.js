@@ -10,6 +10,10 @@ const FIELD_BY_HEADER = {
   occupation: 'occupation',
 };
 
+export function memberFieldForHeader(header) {
+  return FIELD_BY_HEADER[String(header || '').toLowerCase().replace(/[^a-z]/g, '')] || null;
+}
+
 function parseRecords(text) {
   const records = [];
   let record = [];
@@ -64,14 +68,15 @@ function validDate(value) {
 
 export function parseMemberCsv(text) {
   const content = text.replace(/^\uFEFF/, '');
-  const records = parseRecords(content);
-  if (records.length < 2) throw new Error('CSV must include a header row and at least one member.');
+  return parseMemberRecords(parseRecords(content));
+}
 
-  const headers = records[0].cells.map((header) =>
-    FIELD_BY_HEADER[header.toLowerCase().replace(/[^a-z]/g, '')] || null
-  );
+export function parseMemberRecords(records) {
+  if (records.length < 2) throw new Error('Member file must include a header row and at least one member.');
+
+  const headers = records[0].cells.map(memberFieldForHeader);
   if (!headers.includes('firstName') || !headers.includes('lastName')) {
-    throw new Error('CSV headers must include firstName and lastName.');
+    throw new Error('File headers must include firstName and lastName.');
   }
 
   const rows = [];
@@ -102,7 +107,7 @@ export function parseMemberCsv(text) {
     }
     rows.push({ ...row, sourceLine: record.line, clientOperationId: crypto.randomUUID() });
   }
-  if (!rows.length && !errors.length) throw new Error('CSV has no member rows.');
+  if (!rows.length && !errors.length) throw new Error('File has no member rows.');
   return { rows, errors };
 }
 

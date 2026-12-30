@@ -298,7 +298,7 @@ Unblocks every other module that needs to reference a person:
 - **Pages**: `pages/Members.jsx` (list, search, filters, add form),
   `pages/MemberDetail.jsx` (detail view + inline status change).
 - Member records include date of birth, address, and occupation.
-  The Members page can import up to 500 CSV rows for a selected branch;
+  The Members page can import up to 500 CSV or Excel `.xlsx` rows for a selected branch;
   required headers are `firstName,lastName`, with optional `phone,email,status,dateOfBirth,address,occupation`.
   Dates use `YYYY-MM-DD`. Existing rows with a matching email, or a
   matching phone when no email is provided, are skipped and reported.

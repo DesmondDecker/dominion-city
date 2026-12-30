@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { memberCsvTemplate, parseMemberCsv } from '../parseMemberCsv';
+import { parseMemberExcelRows } from '../parseMemberExcel';
 
 describe('parseMemberCsv', () => {
   it('parses quoted commas, escaped quotes, and supported headers', () => {
@@ -20,6 +21,39 @@ describe('parseMemberCsv', () => {
       sourceLine: 2,
       clientOperationId: expect.any(String),
     }]);
+  });
+
+  describe('parseMemberExcelRows', () => {
+    it('converts Excel date cells and parses supported member fields', () => {
+      const result = parseMemberExcelRows([
+        ['First Name', 'Last Name', 'Email', 'Date of Birth', 'Address', 'Occupation'],
+        ['Ada', 'Lovelace', 'ada@example.com', new Date('1815-12-10T00:00:00.000Z'), '12 Example Street', 'Mathematician'],
+        ['Grace', 'Hopper', '', 25569, '', 'Computer scientist'],
+      ]);
+
+      expect(result.errors).toEqual([]);
+      expect(result.rows).toHaveLength(2);
+      expect(result.rows[0]).toMatchObject({
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        dateOfBirth: '1815-12-10',
+        occupation: 'Mathematician',
+      });
+      expect(result.rows[1]).toMatchObject({
+        firstName: 'Grace',
+        dateOfBirth: '1970-01-01',
+      });
+    });
+
+    it('rejects empty workbooks and validates row data', () => {
+      expect(() => parseMemberExcelRows([])).toThrow(/header row/);
+      const result = parseMemberExcelRows([
+        ['firstName', 'lastName', 'dateOfBirth'],
+        ['Invalid', 'Date', 99_999_999],
+      ]);
+      expect(result.rows).toHaveLength(0);
+      expect(result.errors[0]).toMatch(/valid YYYY-MM-DD/);
+    });
   });
 
   it('reports invalid rows and missing required headers', () => {
