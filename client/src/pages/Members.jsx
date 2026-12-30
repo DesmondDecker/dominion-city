@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { loadMembers, createMember } from '../lib/members';
+import { loadMembers, createMember, importMembers } from '../lib/members';
+import { memberCsvTemplate, parseMemberCsv } from '../lib/parseMemberCsv';
 import { getDB } from '../lib/db';
 import BranchPicker from '../components/BranchPicker';
 
@@ -21,6 +22,13 @@ export default function Members() {
   const [q, setQ] = useState(() => searchParams.get('q') || '');
   const [status, setStatus] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [importBranch, setImportBranch] = useState('');
+  const [importRows, setImportRows] = useState([]);
+  const [importErrors, setImportErrors] = useState([]);
+  const [importSkipped, setImportSkipped] = useState([]);
+  const [importNotice, setImportNotice] = useState('');
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     const query = searchParams.get('q') || '';
@@ -60,6 +68,73 @@ export default function Members() {
     refresh();
   }
 
+  async function handleCsvSelected(event) {
+    const file = event.target.files?.[0];
+    setImportRows([]);
+    setImportErrors([]);
+    setImportSkipped([]);
+    setImportNotice('');
+    if (!file) return;
+    if (file.size > 1024 * 1024) {
+      setImportErrors(['CSV file must be 1 MB or smaller.']);
+      return;
+    }
+    try {
+      const parsed = parseMemberCsv(await file.text());
+      setImportRows(parsed.rows);
+      setImportErrors(parsed.errors);
+      if (parsed.rows.length > 500) {
+        setImportErrors((errors) => [...errors, 'CSV imports are limited to 500 rows at a time.']);
+      }
+    } catch (error) {
+      setImportErrors([error.message || 'Could not read this CSV file.']);
+    }
+  }
+
+  async function handleImport() {
+    if (!importBranch) {
+      setImportErrors(['Select the branch that these members belong to.']);
+      return;
+    }
+    if (!importRows.length || importErrors.length || importRows.length > 500) return;
+    setImporting(true);
+    setImportNotice('');
+    try {
+      const result = await importMembers(importBranch, importRows);
+      const skipped = result.skipped || [];
+      setImportSkipped(skipped);
+      setImportNotice(
+        `Imported ${result.created} member${result.created === 1 ? '' : 's'}; skipped ${skipped.length} duplicate${skipped.length === 1 ? '' : 's'}.`
+      );
+      setImportRows([]);
+      setImportErrors([]);
+      await refresh();
+      const importedIds = new Set((result.members || []).map((member) => String(member._id)));
+      const visibleImported = (result.members || []).filter((member) =>
+        (!status || member.status === status) &&
+        (!q.trim() || `${member.firstName} ${member.lastName}`.toLowerCase().includes(q.trim().toLowerCase()) ||
+          String(member.phone || '').includes(q.trim()))
+      );
+      setMembers((current) => [
+        ...visibleImported,
+        ...current.filter((member) => !importedIds.has(String(member._id))),
+      ]);
+    } catch (error) {
+      setImportErrors([error.message || 'Could not import members.']);
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  function downloadCsvTemplate() {
+    const url = URL.createObjectURL(new Blob([memberCsvTemplate()], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'members-template.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }}>
@@ -67,10 +142,54 @@ export default function Members() {
           <h1>Members</h1>
           <p style={{ color: 'var(--ink-500)', marginTop: 6 }}>{members.length} shown</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setShowForm(true)}>
-          Add member
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="btn btn-secondary" onClick={() => setShowImport((open) => !open)}>
+            Import CSV
+          </button>
+          <button className="btn btn-primary" onClick={() => setShowForm(true)}>
+            Add member
+          </button>
+        </div>
       </div>
+
+      {showImport && (
+        <section className="card" style={{ marginBottom: 16 }}>
+          <h2 style={{ marginBottom: 8 }}>Import members from CSV</h2>
+          <p style={{ color: 'var(--ink-500)', marginBottom: 12 }}>
+            Choose a branch and upload up to 500 rows. Required columns: firstName and lastName.
+            Optional columns: phone, email, status, dateOfBirth (YYYY-MM-DD), address, occupation.
+            Matching email or phone records are skipped; new rows default to member.
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 12, marginBottom: 12 }}>
+            <label>
+              <span style={{ display: 'block', fontSize: 13, color: 'var(--ink-500)', marginBottom: 6 }}>Branch</span>
+              <BranchPicker value={importBranch} onChange={setImportBranch} />
+            </label>
+            <label>
+              <span style={{ display: 'block', fontSize: 13, color: 'var(--ink-500)', marginBottom: 6 }}>CSV file</span>
+              <input type="file" accept=".csv,text/csv" onChange={handleCsvSelected} />
+            </label>
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-secondary" onClick={downloadCsvTemplate}>Download CSV template</button>
+            <button type="button" className="btn btn-primary" onClick={handleImport} disabled={importing || !importRows.length || importErrors.length > 0}>
+              {importing ? 'Importing…' : `Import ${importRows.length} rows`}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => setShowImport(false)}>Close</button>
+          </div>
+          {importNotice && <p role="status" style={{ marginTop: 12 }}>{importNotice}</p>}
+          {importSkipped.length > 0 && (
+            <ul style={{ color: 'var(--ink-500)', marginTop: 8 }}>
+              {importSkipped.slice(0, 10).map((item) => <li key={`${item.row}:${item.reason}`}>Row {item.row}: {item.reason}</li>)}
+            </ul>
+          )}
+          {importErrors.length > 0 && (
+            <ul role="alert" style={{ color: 'var(--warn-text)', marginTop: 12 }}>
+              {importErrors.slice(0, 10).map((error) => <li key={error}>{error}</li>)}
+            </ul>
+          )}
+        </section>
+      )}
 
       <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
         <input
@@ -137,7 +256,10 @@ export default function Members() {
 }
 
 function NewMemberForm({ onCancel, onSubmit }) {
-  const [form, setForm] = useState({ firstName: '', lastName: '', phone: '', status: 'visitor', branch: '' });
+  const [form, setForm] = useState({
+    firstName: '', lastName: '', phone: '', email: '', dateOfBirth: '', address: '', occupation: '',
+    status: 'visitor', branch: '',
+  });
 
   return (
     <form
@@ -150,11 +272,15 @@ function NewMemberForm({ onCancel, onSubmit }) {
           firstName: form.firstName.trim(),
           lastName: form.lastName.trim(),
           phone: form.phone.trim(),
+          email: form.email.trim(),
+          dateOfBirth: form.dateOfBirth,
+          address: form.address.trim(),
+          occupation: form.occupation.trim(),
         });
       }}
     >
       <h2 style={{ marginBottom: 14 }}>Add member</h2>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 12, marginBottom: 12 }}>
         <Field label="First name">
           <input style={inputStyle} value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} />
         </Field>
@@ -163,6 +289,18 @@ function NewMemberForm({ onCancel, onSubmit }) {
         </Field>
         <Field label="Phone">
           <input style={inputStyle} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+        </Field>
+        <Field label="Email">
+          <input style={inputStyle} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+        </Field>
+        <Field label="Date of birth">
+          <input style={inputStyle} type="date" value={form.dateOfBirth} onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })} />
+        </Field>
+        <Field label="Address">
+          <input style={inputStyle} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+        </Field>
+        <Field label="Occupation">
+          <input style={inputStyle} value={form.occupation} onChange={(e) => setForm({ ...form, occupation: e.target.value })} />
         </Field>
         <Field label="Branch">
           <BranchPicker value={form.branch} onChange={(branch) => setForm({ ...form, branch })} />

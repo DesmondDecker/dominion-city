@@ -16,6 +16,10 @@ const inputStyle = {
   fontSize: 14,
 };
 
+function formatDateOnly(value) {
+  return value ? String(value).slice(0, 10) : '';
+}
+
 export default function MemberDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -171,6 +175,9 @@ export default function MemberDetail() {
         <h2 style={{ marginBottom: 14 }}>Details</h2>
         <Row label="Phone" value={member.phone || '—'} />
         <Row label="Email" value={member.email || '—'} />
+        <Row label="Date of birth" value={formatDateOnly(member.dateOfBirth) || '—'} />
+        <Row label="Address" value={member.address || '—'} />
+        <Row label="Occupation" value={member.occupation || '—'} />
         <Row label="Household" value={member.household || '—'} />
         <Row label="Joined" value={member.joinedAt ? new Date(member.joinedAt).toLocaleDateString() : '—'} />
         <Row label="Last attended" value={member.lastAttendedAt ? new Date(member.lastAttendedAt).toLocaleDateString() : '—'} />
@@ -304,13 +311,16 @@ function EditMemberModal({ member, onCancel, onSubmit }) {
     lastName: member.lastName || '',
     phone: member.phone || '',
     email: member.email || '',
+    dateOfBirth: formatDateOnly(member.dateOfBirth),
+    address: member.address || '',
+    occupation: member.occupation || '',
     household: member.household || '',
   });
 
   return (
     <div className="card" style={{ marginBottom: 20, maxWidth: 480 }}>
       <h2 style={{ marginBottom: 14 }}>Edit member details</h2>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 12, marginBottom: 14 }}>
         <div>
           <label style={{ display: 'block', fontSize: 12, color: 'var(--ink-500)', marginBottom: 4 }}>First name</label>
           <input
@@ -342,6 +352,31 @@ function EditMemberModal({ member, onCancel, onSubmit }) {
             type="email"
             value={form.email}
             onChange={(e) => setForm({ ...form, email: e.target.value })}
+          />
+        </div>
+        <div>
+          <label style={{ display: 'block', fontSize: 12, color: 'var(--ink-500)', marginBottom: 4 }}>Date of birth</label>
+          <input
+            style={inputStyle}
+            type="date"
+            value={form.dateOfBirth}
+            onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })}
+          />
+        </div>
+        <div>
+          <label style={{ display: 'block', fontSize: 12, color: 'var(--ink-500)', marginBottom: 4 }}>Occupation</label>
+          <input
+            style={inputStyle}
+            value={form.occupation}
+            onChange={(e) => setForm({ ...form, occupation: e.target.value })}
+          />
+        </div>
+        <div style={{ gridColumn: '1 / -1' }}>
+          <label style={{ display: 'block', fontSize: 12, color: 'var(--ink-500)', marginBottom: 4 }}>Address</label>
+          <input
+            style={inputStyle}
+            value={form.address}
+            onChange={(e) => setForm({ ...form, address: e.target.value })}
           />
         </div>
         <div style={{ gridColumn: '1 / -1' }}>

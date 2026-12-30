@@ -76,7 +76,7 @@ export default function Setup() {
 
   if (checking) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--navy-900)' }}>
+      <div style={{ minHeight: 'calc(100vh - var(--app-attribution-height, 36px))', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--navy-900)' }}>
         <p style={{ color: '#cfe0f2' }}>Checking setup status…</p>
       </div>
     );
@@ -86,7 +86,7 @@ export default function Setup() {
 
   if (needsBootstrap === null) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--navy-900)' }}>
+      <div style={{ minHeight: 'calc(100vh - var(--app-attribution-height, 36px))', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--navy-900)' }}>
         <div className="card" style={{ width: 400, background: 'var(--white)' }}>
           <p role="alert" style={{ color: 'var(--warn-text)', fontSize: 13, marginBottom: 14 }}>{error}</p>
           <button type="button" className="btn btn-primary" style={{ width: '100%' }} onClick={checkSetup} disabled={checking}>
@@ -98,7 +98,7 @@ export default function Setup() {
   }
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, background: 'var(--navy-900)' }}>
+    <div style={{ minHeight: 'calc(100vh - var(--app-attribution-height, 36px))', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, background: 'var(--navy-900)' }}>
       <form onSubmit={handleSubmit} className="card" style={{ width: 720, maxWidth: '100%', background: 'var(--white)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
           <span style={{ width: 28, height: 28, borderRadius: 8, border: '1.5px solid var(--navy-900)' }} />

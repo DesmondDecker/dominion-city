@@ -228,7 +228,7 @@ export default function Layout() {
   }
 
   return (
-    <div className="app-shell" style={{ display: 'flex', minHeight: '100vh' }}>
+    <div className="app-shell" style={{ display: 'flex' }}>
       {/* Mobile-only header bar — hidden on desktop via CSS */}
       <div className="mobile-header">
         <span style={{ fontFamily: 'var(--font-serif)', fontSize: 16 }}>Dominion City</span>

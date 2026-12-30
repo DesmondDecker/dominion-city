@@ -4,6 +4,78 @@ const { connectDB } = require('./lib/db');
 const { requireAuth, assertBranchAccess } = require('./lib/auth');
 const AttendanceRegister = require('./models/AttendanceRegister');
 const Member = require('./models/Member');
+const CallCenterTask = require('./models/CallCenterTask');
+
+async function createAbsentFollowUps(register, authUser) {
+  const absentRows = register.attendance.filter((row) => row.status === 'absent');
+  if (!absentRows.length) return;
+
+  const absentIds = absentRows.map((row) => row.member);
+  const members = await Member.find({ _id: { $in: absentIds }, branch: register.branch })
+    .select('_id firstName lastName phone')
+    .lean();
+  const serviceDate = register.serviceDate.toISOString().slice(0, 10);
+  const reason = `Missed service: ${register.serviceName} (${serviceDate})`;
+  const dueAt = new Date();
+
+  for (const member of members) {
+    const sourceKey = `member:${member._id}`;
+    let task = await CallCenterTask.findOne({ sourceKey });
+    if (task) {
+      const wasCompleted = task.status === 'completed';
+      task.name = `${member.firstName} ${member.lastName}`.trim();
+      task.phone = member.phone || '';
+      task.branch = register.branch;
+      task.reason = reason;
+      task.dueAt = dueAt;
+      task.status = 'open';
+      if (wasCompleted) {
+        task.statusHistory.push({
+          status: 'open',
+          changedAt: dueAt,
+          changedBy: authUser.userId,
+          reason: 'Reopened after missed service attendance',
+        });
+      }
+      await task.save();
+    } else {
+      try {
+        await CallCenterTask.create({
+          sourceKey,
+          sourceType: 'member',
+          sourceId: String(member._id),
+          branch: register.branch,
+          name: `${member.firstName} ${member.lastName}`.trim(),
+          phone: member.phone || '',
+          reason,
+          status: 'open',
+          dueAt,
+          createdBy: authUser.userId,
+        });
+      } catch (error) {
+        if (error.code !== 11000) throw error;
+        const existing = await CallCenterTask.findOne({ sourceKey });
+        if (!existing) throw error;
+        const wasCompleted = existing.status === 'completed';
+        existing.name = `${member.firstName} ${member.lastName}`.trim();
+        existing.phone = member.phone || '';
+        existing.branch = register.branch;
+        existing.reason = reason;
+        existing.dueAt = dueAt;
+        existing.status = 'open';
+        if (wasCompleted) {
+          existing.statusHistory.push({
+            status: 'open',
+            changedAt: dueAt,
+            changedBy: authUser.userId,
+            reason: 'Reopened after missed service attendance',
+          });
+        }
+        await existing.save();
+      }
+    }
+  }
+}
 
 function dayStart(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return null;
@@ -158,6 +230,9 @@ exports.handler = async (event) => {
       register.auditTrail.push(...auditTrail);
       register.auditTrail = register.auditTrail.slice(-500);
       await register.save();
+      if (register.status === 'finalized') {
+        await createAbsentFollowUps(register, authUser);
+      }
       return { statusCode: 200, body: JSON.stringify(register) };
     }
 

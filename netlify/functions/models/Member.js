@@ -10,6 +10,9 @@ const MemberSchema = new mongoose.Schema(
     lastName: { type: String, required: true },
     phone: String,
     email: String,
+    dateOfBirth: Date,
+    address: String,
+    occupation: String,
 
     status: {
       type: String,

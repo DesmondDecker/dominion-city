@@ -4,6 +4,7 @@ const Church = require('../models/Church');
 const Branch = require('../models/Branch');
 const Member = require('../models/Member');
 const AttendanceRegister = require('../models/AttendanceRegister');
+const CallCenterTask = require('../models/CallCenterTask');
 const { makeToken, makeEvent } = require('./helpers');
 const { handler } = require('../attendance-registers');
 
@@ -11,6 +12,7 @@ describe('attendance-registers.js', () => {
   let branch;
   let member;
   let token;
+  let userId;
 
   beforeAll(async () => {
     await connectDB();
@@ -22,8 +24,9 @@ describe('attendance-registers.js', () => {
       lastName: 'Member',
       status: 'member',
     });
+    userId = new mongoose.Types.ObjectId();
     token = makeToken({
-      userId: new mongoose.Types.ObjectId(),
+      userId,
       role: 'branch_admin',
       branches: [branch._id],
     });
@@ -31,6 +34,7 @@ describe('attendance-registers.js', () => {
 
   afterEach(async () => {
     await AttendanceRegister.deleteMany({});
+    await CallCenterTask.deleteMany({});
   });
 
   afterAll(async () => {
@@ -129,6 +133,22 @@ describe('attendance-registers.js', () => {
     expect(register.auditTrail.map((entry) => entry.action)).toEqual(
       expect.arrayContaining(['attendance_changed', 'register_finalized'])
     );
+    const task = await CallCenterTask.findOne({ sourceKey: `member:${member._id}` }).lean();
+    expect(task).toMatchObject({
+      sourceType: 'member',
+      sourceId: String(member._id),
+      branch: branch._id,
+      status: 'open',
+      reason: 'Missed service: Sunday Service (2026-11-29)',
+      createdBy: userId,
+    });
+  });
+
+  test('repeated finalized saves do not create duplicate missed-service tasks', async () => {
+    await handler(attendanceRequest('finalized'));
+    await handler(attendanceRequest('finalized'));
+
+    expect(await CallCenterTask.countDocuments({ sourceKey: `member:${member._id}` })).toBe(1);
   });
 
   test('rejects access to a branch outside the user scope', async () => {

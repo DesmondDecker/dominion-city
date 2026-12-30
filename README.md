@@ -297,6 +297,14 @@ Unblocks every other module that needs to reference a person:
   text inputs from the first pass.
 - **Pages**: `pages/Members.jsx` (list, search, filters, add form),
   `pages/MemberDetail.jsx` (detail view + inline status change).
+- Member records include date of birth, address, and occupation.
+  The Members page can import up to 500 CSV rows for a selected branch;
+  required headers are `firstName,lastName`, with optional `phone,email,status,dateOfBirth,address,occupation`.
+  Dates use `YYYY-MM-DD`. Existing rows with a matching email, or a
+  matching phone when no email is provided, are skipped and reported.
+- Finalizing attendance creates or reopens a Call Centre follow-up for
+  every absent member or visitor. Draft and unmarked attendance do not
+  create follow-ups. Names in the attendance list open the member profile.
 
 ## Bug-fix pass
 

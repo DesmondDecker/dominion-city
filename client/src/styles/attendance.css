@@ -562,6 +562,20 @@
   font-weight: 600;
 }
 
+.attendance-member-profile-link {
+  display: block;
+  color: #293b56;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.attendance-member-profile-link:hover,
+.attendance-member-profile-link:focus-visible {
+  color: var(--blue-600);
+  text-decoration: underline;
+}
+
 .attendance-member-cell small {
   margin-top: 2px;
   color: #99a2b0;

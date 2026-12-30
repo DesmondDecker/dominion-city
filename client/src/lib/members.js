@@ -98,6 +98,28 @@ export async function createMember(payload) {
   return localRecord;
 }
 
+export async function importMembers(branch, rows) {
+  if (!navigator.onLine) throw new Error('Connect to the internet to import members from a CSV file.');
+  const response = await fetch('/api/members?import=true', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
+    },
+    body: JSON.stringify({ branch, rows }),
+  });
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error('The server returned an invalid response while importing members.');
+  }
+  if (!response.ok) throw new Error(result.error || `Member import failed (${response.status}).`);
+  const db = await getDB();
+  for (const member of result.members || []) await db.put('members', member);
+  return result;
+}
+
 export async function updateMember(id, updates) {
   const db = await getDB();
   const existing = await db.get('members', id);

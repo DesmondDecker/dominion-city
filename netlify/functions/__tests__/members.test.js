@@ -65,4 +65,107 @@ describe('members.js search', () => {
     expect(retry.statusCode).toBe(200);
     expect(await Member.countDocuments({ clientOperationId: operationId })).toBe(1);
   });
+
+  test('imports member details and skips existing email or phone matches', async () => {
+    const response = await handler(makeEvent({
+      method: 'POST',
+      token,
+      query: { import: 'true' },
+      body: {
+        branch: String(branch._id),
+        rows: [
+          {
+            firstName: 'Ada',
+            lastName: 'Lovelace',
+            email: 'ada@example.com',
+            phone: '555-0100',
+            dateOfBirth: '1815-12-10',
+            address: '12 Example Street',
+            occupation: 'Mathematician',
+            sourceLine: 2,
+            clientOperationId: 'csv-import-ada-1',
+          },
+          {
+            firstName: 'Duplicate',
+            lastName: 'Email',
+            email: 'ADA@example.com',
+            sourceLine: 3,
+            clientOperationId: 'csv-import-ada-2',
+          },
+          {
+            firstName: 'Duplicate',
+            lastName: 'Phone',
+            phone: '555 0001',
+            sourceLine: 4,
+            clientOperationId: 'csv-import-ada-3',
+          },
+        ],
+      },
+    }));
+
+    expect(response.statusCode).toBe(201);
+    expect(JSON.parse(response.body)).toMatchObject({
+      created: 1,
+      skipped: [
+        { row: 3, reason: expect.stringContaining('already exists') },
+        { row: 4, reason: expect.stringContaining('already exists') },
+      ],
+    });
+    const imported = await Member.findOne({ email: 'ada@example.com' }).lean();
+    expect(imported).toMatchObject({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      address: '12 Example Street',
+      occupation: 'Mathematician',
+    });
+    expect(imported.dateOfBirth.toISOString()).toBe('1815-12-10T00:00:00.000Z');
+  });
+
+  test('rejects invalid CSV import rows before inserting any members', async () => {
+    const response = await handler(makeEvent({
+      method: 'POST',
+      token,
+      query: { import: 'true' },
+      body: {
+        branch: String(branch._id),
+        rows: [
+          {
+            firstName: 'Invalid',
+            lastName: 'Date',
+            dateOfBirth: '1815-02-31',
+            sourceLine: 2,
+            clientOperationId: 'csv-import-invalid-date',
+          },
+        ],
+      },
+    }));
+
+    expect(response.statusCode).toBe(400);
+    expect(JSON.parse(response.body).error).toMatch(/Row 2: dateOfBirth/);
+    expect(await Member.countDocuments({ firstName: 'Invalid' })).toBe(0);
+  });
+
+  test('retries an import row with no contact details without duplicating it', async () => {
+    const request = makeEvent({
+      method: 'POST',
+      token,
+      query: { import: 'true' },
+      body: {
+        branch: String(branch._id),
+        rows: [{
+          firstName: 'Retry',
+          lastName: 'Safe',
+          status: 'member',
+          sourceLine: 2,
+          clientOperationId: 'csv-import-retry-safe',
+        }],
+      },
+    });
+
+    expect(JSON.parse((await handler(request)).body).created).toBe(1);
+    const retry = JSON.parse((await handler(request)).body);
+    expect(retry.created).toBe(0);
+    expect(retry.skipped[0].reason).toMatch(/already processed/);
+    expect(await Member.countDocuments({ clientOperationId: 'csv-import-retry-safe' })).toBe(1);
+  });
 });

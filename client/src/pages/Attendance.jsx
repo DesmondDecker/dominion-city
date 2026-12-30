@@ -649,7 +649,9 @@ export default function Attendance() {
                     {followUps.slice(0, 10).map(({ member, status }) => (
                       <li key={member._id}>
                         <div>
-                          <strong>{member.firstName} {member.lastName}</strong>
+                          <Link to={`/members/${encodeURIComponent(memberId)}`} className="attendance-member-profile-link">
+                            {member.firstName} {member.lastName}
+                          </Link>
                           <span>{status === 'present' ? 'Visitor who attended' : 'Absent'}{member.phone ? ` · ${member.phone}` : ''}</span>
                         </div>
                         <Link to={`/call-center?memberId=${encodeURIComponent(member._id)}`} className="attendance-follow-up-link">Follow up</Link>
@@ -760,7 +762,13 @@ export default function Attendance() {
                             <td>{departmentNames.join(', ') || '—'}</td>
                             <td>{checkin?.serviceDate ? new Date(checkin.serviceDate).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '—'}</td>
                             <td><span className={`attendance-status ${status}`}>{status === 'present' ? 'Present' : status === 'absent' ? 'Absent' : 'Unmarked'}</span></td>
-                            <td>{pending ? <span className="attendance-footer-note">Available after sync</span> : <Link to={`/call-center?memberId=${encodeURIComponent(memberId)}`} className="attendance-follow-up-link">Follow up</Link>}</td>
+                            <td>
+                              {pending ? <span className="attendance-footer-note">Available after sync</span>
+                                : register?.status === 'finalized' &&
+                                  (status === 'absent' || (status === 'present' && member.status === 'visitor'))
+                                  ? <Link to={`/call-center?memberId=${encodeURIComponent(memberId)}`} className="attendance-follow-up-link">Follow up</Link>
+                                  : '—'}
+                            </td>
                             <td className="attendance-checkbox-cell">
                               <label className="attendance-checkbox-label">
                                 <input

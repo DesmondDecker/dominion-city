@@ -81,7 +81,7 @@ export default function AcceptInvite() {
   }
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--navy-900)' }}>
+    <div style={{ minHeight: 'calc(100vh - var(--app-attribution-height, 36px))', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--navy-900)' }}>
       <div className="card" style={{ width: 380, background: 'var(--white)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
           <span style={{ width: 28, height: 28, borderRadius: 8, border: '1.5px solid var(--navy-900)' }} />

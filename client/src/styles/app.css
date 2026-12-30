@@ -1,5 +1,36 @@
-.app-shell {
+.app-frame {
+  --app-attribution-height: 36px;
+  display: flex;
   min-height: 100vh;
+  flex-direction: column;
+}
+
+.app-route-content {
+  flex: 1;
+}
+
+.app-attribution {
+  display: flex;
+  min-height: var(--app-attribution-height);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 12px;
+  background: #f2f6fc;
+  color: var(--ink-500);
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+}
+
+.app-attribution strong {
+  color: var(--navy-700);
+  font-weight: 500;
+}
+
+.app-shell {
+  min-height: calc(100vh - var(--app-attribution-height, 36px));
   background:
     radial-gradient(ellipse at 82% 0%, rgba(226, 237, 248, 0.6), transparent 36rem),
     #f2f6fc;
@@ -55,8 +86,8 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  height: 100vh;
-  min-height: 100vh;
+  height: calc(100vh - var(--app-attribution-height, 36px));
+  min-height: calc(100vh - var(--app-attribution-height, 36px));
   background: linear-gradient(180deg, #08294d 0%, #061f3e 100%) !important;
   box-shadow: 8px 0 30px rgba(6, 31, 62, 0.11);
 }

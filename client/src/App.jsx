@@ -70,36 +70,41 @@ function PageLoading() {
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/reset-password" element={<LoadPage page={ResetPassword} />} />
-      <Route path="/login" element={<LoadPage page={Login} />} />
-      <Route path="/setup" element={<LoadPage page={Setup} />} />
-      <Route path="/accept-invite" element={<LoadPage page={AcceptInvite} />} />
-      <Route element={<RequireAuth />}>
-        <Route element={<Layout />}>
-          <Route path="/" element={<LoadPage page={Overview} />} />
-          <Route path="/branches" element={<LoadPage page={Branches} />} />
-          <Route path="/territories" element={<LoadPage page={Territories} />} />
-          <Route path="/members" element={<LoadPage page={Members} />} />
-          <Route path="/call-center" element={<LoadPage page={CallCenter} />} />
-          <Route path="/members/:id" element={<LoadPage page={MemberDetail} />} />
-          <Route path="/welfare" element={<LoadPage page={WelfareDashboard} />} />
-          <Route path="/welfare/:id" element={<LoadPage page={WelfareCaseDetail} />} />
-          <Route path="/events" element={<LoadPage page={Events} />} />
-          <Route path="/events/:id" element={<LoadPage page={EventDetail} />} />
-          <Route path="/departments" element={<LoadPage page={Departments} />} />
-          <Route path="/departments/new" element={<LoadPage page={CreateDepartment} />} />
-          <Route path="/departments/:id" element={<LoadPage page={DepartmentDetail} />} />
-          <Route path="/staff" element={<LoadPage page={Staff} />} />
-          <Route path="/developer" element={<LoadPage page={Developer} />} />
-          <Route path="/checkin" element={<LoadPage page={Attendance} />} />
-          <Route path="/admin" element={<LoadPage page={Admin} />} />
-          {/* Not built yet — placeholder instead of a blank page */}
-          <Route path="/giving" element={<Navigate to="/" replace />} />
-          <Route path="/pastoral-care" element={<Navigate to="/" replace />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Route>
-    </Routes>
+    <div className="app-frame">
+      <div className="app-route-content">
+        <Routes>
+          <Route path="/reset-password" element={<LoadPage page={ResetPassword} />} />
+          <Route path="/login" element={<LoadPage page={Login} />} />
+          <Route path="/setup" element={<LoadPage page={Setup} />} />
+          <Route path="/accept-invite" element={<LoadPage page={AcceptInvite} />} />
+          <Route element={<RequireAuth />}>
+            <Route element={<Layout />}>
+              <Route path="/" element={<LoadPage page={Overview} />} />
+              <Route path="/branches" element={<LoadPage page={Branches} />} />
+              <Route path="/territories" element={<LoadPage page={Territories} />} />
+              <Route path="/members" element={<LoadPage page={Members} />} />
+              <Route path="/call-center" element={<LoadPage page={CallCenter} />} />
+              <Route path="/members/:id" element={<LoadPage page={MemberDetail} />} />
+              <Route path="/welfare" element={<LoadPage page={WelfareDashboard} />} />
+              <Route path="/welfare/:id" element={<LoadPage page={WelfareCaseDetail} />} />
+              <Route path="/events" element={<LoadPage page={Events} />} />
+              <Route path="/events/:id" element={<LoadPage page={EventDetail} />} />
+              <Route path="/departments" element={<LoadPage page={Departments} />} />
+              <Route path="/departments/new" element={<LoadPage page={CreateDepartment} />} />
+              <Route path="/departments/:id" element={<LoadPage page={DepartmentDetail} />} />
+              <Route path="/staff" element={<LoadPage page={Staff} />} />
+              <Route path="/developer" element={<LoadPage page={Developer} />} />
+              <Route path="/checkin" element={<LoadPage page={Attendance} />} />
+              <Route path="/admin" element={<LoadPage page={Admin} />} />
+              {/* Not built yet — placeholder instead of a blank page */}
+              <Route path="/giving" element={<Navigate to="/" replace />} />
+              <Route path="/pastoral-care" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Route>
+          </Route>
+        </Routes>
+      </div>
+      <footer className="app-attribution">Powered by <strong>Summit Technologies</strong></footer>
+    </div>
   );
 }
