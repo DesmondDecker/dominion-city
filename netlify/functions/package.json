@@ -4,7 +4,7 @@
   "private": true,
   "description": "Netlify Functions backend dependencies, installed explicitly during the Netlify build because [build].base is set to client.",
   "scripts": {
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config ../jest.config.cjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
