@@ -15,7 +15,7 @@ exports.handler = async (event) => {
   try {
     await connectDB();
     const { email, password } = JSON.parse(event.body || '{}');
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
       return { statusCode: 400, body: JSON.stringify({ error: 'Email and password required' }) };
     }
 
@@ -32,7 +32,7 @@ exports.handler = async (event) => {
     }
 
     const user = await User.findOne({ email });
-    const valid = user && (await bcrypt.compare(password, user.passwordHash));
+    const valid = user && user.active !== false && (await bcrypt.compare(password, user.passwordHash));
 
     if (!valid) {
       const failedCount = (attempt?.failedCount || 0) + 1;
@@ -55,7 +55,7 @@ exports.handler = async (event) => {
     await user.save();
 
     const token = jwt.sign(
-      { userId: user._id, role: user.role, branches: user.branches, departments: user.departments, territories: user.territories },
+      { tv: user.tokenVersion || 0, userId: user._id, role: user.role, branches: user.branches, departments: user.departments, territories: user.territories },
       process.env.JWT_SECRET,
       { expiresIn: '30d' }
     );

@@ -1,4 +1,4 @@
-import { getDB, queueWrite } from './db';
+import { getDB, queueWrite, replaceCached } from './db';
 
 // Read local cache first, refresh from server when online. `q` filters
 // client-side against the cache too, so search still works offline.
@@ -29,10 +29,10 @@ export async function loadMembers({ q, status, branchId, departmentId, onCached 
       });
       if (res.ok) {
         const fresh = await res.json();
-        const tx = db.transaction('members', 'readwrite');
-        for (const m of fresh) await tx.store.put(m);
-        await tx.done;
-        return fresh;
+        // Only a complete, unfiltered list may remove cached records.
+        const complete = !q && !status && !departmentId && fresh.length < (branchId ? 5000 : 200);
+        const inScope = (m) => complete && (!branchId || String(m.branch) === String(branchId));
+        return await replaceCached('members', fresh, inScope);
       }
     } catch {
       // fall through to local
@@ -52,17 +52,10 @@ async function refreshMembersFromServer(filters, db, local) {
   const fresh = await response.json();
   if (!Array.isArray(fresh)) throw new Error('The server returned an invalid member list.');
 
-  const freshIds = new Set(fresh.map((member) => String(member._id)));
-  const pendingLocal = local.filter((member) =>
-    String(member.branch) === String(filters.branchId) &&
-    (member.pendingSync || String(member._id).startsWith('local-')) &&
-    !freshIds.has(String(member._id))
-  );
-  const tx = db.transaction('members', 'readwrite');
-  for (const member of fresh) await tx.store.put(member);
-  await tx.done;
+  const members = await replaceCached('members', fresh, (m) =>
+    fresh.length < 5000 && String(m.branch) === String(filters.branchId));
   window.dispatchEvent(new CustomEvent('dominion:members-refreshed', {
-    detail: { branchId: filters.branchId, members: [...fresh, ...pendingLocal] },
+    detail: { branchId: filters.branchId, members },
   }));
 }
 

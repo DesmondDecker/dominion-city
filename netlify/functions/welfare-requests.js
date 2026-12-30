@@ -1,3 +1,4 @@
+const { classify } = require('./lib/errors');
 const { connectDB } = require('./lib/db');
 const { requireAuth } = require('./lib/auth');
 const { loadCaseWithAccess } = require('./lib/welfareAccess');
@@ -6,7 +7,7 @@ const WelfareRequest = require('./models/WelfareRequest');
 exports.handler = async (event) => {
   try {
     await connectDB();
-    const authUser = requireAuth(event);
+    const authUser = await requireAuth(event, 'welfare-requests');
     const params = event.queryStringParameters || {};
 
     if (event.httpMethod === 'GET' && params.caseId) {
@@ -21,7 +22,9 @@ exports.handler = async (event) => {
         return { statusCode: 400, body: JSON.stringify({ error: 'case and type are required' }) };
       }
       await loadCaseWithAccess(authUser, payload.case);
-      const request = await WelfareRequest.create(payload);
+      // Decision fields can only be set through the admin-only PATCH.
+      const { status, decidedBy, decidedAt, decisionNote, ...fields } = payload;
+      const request = await WelfareRequest.create(fields);
       return { statusCode: 201, body: JSON.stringify(request) };
     }
 
@@ -59,6 +62,7 @@ exports.handler = async (event) => {
 
     return { statusCode: 405, body: 'Method not allowed' };
   } catch (err) {
+    await classify(err);
     if (!err.statusCode) console.error('welfare-requests error:', err);
     return {
       statusCode: err.statusCode || 500,

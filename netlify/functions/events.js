@@ -1,3 +1,4 @@
+const { classify } = require('./lib/errors');
 const { connectDB } = require('./lib/db');
 const { requireAuth } = require('./lib/auth');
 const { getChurchId } = require('./lib/church');
@@ -14,10 +15,17 @@ function canAccessEvent(authUser, event) {
   return event.branches.some((b) => mine.includes(String(b)));
 }
 
+// Viewing a shared event is not the same as being allowed to change it.
+function canManageEvent(authUser, event) {
+  if (authUser.role === 'national_admin') return true;
+  const mine = (authUser.branches || []).map(String);
+  return Boolean(event.branches?.length) && event.branches.every((b) => mine.includes(String(b)));
+}
+
 exports.handler = async (event) => {
   try {
     await connectDB();
-    const authUser = requireAuth(event);
+    const authUser = await requireAuth(event, 'events');
     const params = event.queryStringParameters || {};
 
     if (event.httpMethod === 'GET' && params.id) {
@@ -65,7 +73,7 @@ exports.handler = async (event) => {
     if (event.httpMethod === 'PATCH' && params.id) {
       const existing = await Event.findById(params.id);
       if (!existing) return { statusCode: 404, body: JSON.stringify({ error: 'Not found' }) };
-      if (!canAccessEvent(authUser, existing)) {
+      if (!canManageEvent(authUser, existing)) {
         return { statusCode: 403, body: JSON.stringify({ error: 'Not authorized for this event' }) };
       }
 
@@ -77,6 +85,9 @@ exports.handler = async (event) => {
       ];
       const safeUpdates = {};
       for (const key of allowed) if (key in updates) safeUpdates[key] = updates[key];
+      if ('branches' in safeUpdates && !canManageEvent(authUser, safeUpdates)) {
+        return { statusCode: 403, body: JSON.stringify({ error: 'Not authorized for one or more of these branches' }) };
+      }
       if (safeUpdates.status === 'cancelled' || safeUpdates.archived) {
         safeUpdates.archivedAt = new Date();
       }
@@ -88,7 +99,7 @@ exports.handler = async (event) => {
     if (event.httpMethod === 'DELETE' && params.id) {
       const existing = await Event.findById(params.id);
       if (!existing) return { statusCode: 404, body: JSON.stringify({ error: 'Not found' }) };
-      if (!canAccessEvent(authUser, existing)) {
+      if (!canManageEvent(authUser, existing)) {
         return { statusCode: 403, body: JSON.stringify({ error: 'Not authorized for this event' }) };
       }
       await Event.findByIdAndDelete(params.id);
@@ -97,6 +108,7 @@ exports.handler = async (event) => {
 
     return { statusCode: 405, body: 'Method not allowed' };
   } catch (err) {
+    await classify(err);
     if (!err.statusCode) console.error('events error:', err);
     return {
       statusCode: err.statusCode || 500,

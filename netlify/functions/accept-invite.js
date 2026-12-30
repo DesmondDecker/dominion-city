@@ -1,3 +1,4 @@
+const { classify } = require('./lib/errors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { connectDB } = require('./lib/db');
@@ -28,6 +29,9 @@ exports.handler = async (event) => {
       const payload = JSON.parse(event.body || '{}');
       const code = String(payload.code || payload.token || '').trim().toUpperCase();
       const password = payload.password;
+      if ([payload.code, payload.token, password].some((v) => v != null && typeof v !== 'string')) {
+        return { statusCode: 400, body: JSON.stringify({ error: 'Invalid invite request' }) };
+      }
       if (!code || !password || password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
         return { statusCode: 400, body: JSON.stringify({ error: 'Invite code and a password (8–72 UTF-8 bytes) are required' }) };
       }
@@ -74,6 +78,7 @@ exports.handler = async (event) => {
 
     return { statusCode: 405, body: 'Method not allowed' };
   } catch (err) {
+    await classify(err);
     if (!err.statusCode) console.error('accept-invite error:', err);
     return {
       statusCode: err.statusCode || 500,

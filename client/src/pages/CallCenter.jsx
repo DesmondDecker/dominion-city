@@ -174,14 +174,14 @@ export default function CallCenter() {
         `${task.name} ${task.phone} ${task.reason}`.toLowerCase().includes(needle)
       );
     }
+    // Work out each row's urgency once; doing it inside the sort is slow on phones.
+    const today = localDateValue();
+    const ranks = new Map(result.map((task) => [task, task.status !== 'open' ? 4
+      : isOverdue(task) ? 0
+      : dateOnlyValue(task.dueAt) === today ? 1
+      : task.dueAt ? 2 : 3]));
     return result.slice().sort((a, b) => {
-      function urgency(task) {
-        if (task.status !== 'open') return 4;
-        if (isOverdue(task)) return 0;
-        if (dateOnlyValue(task.dueAt) === localDateValue()) return 1;
-        return task.dueAt ? 2 : 3;
-      }
-      const priorityDifference = urgency(a) - urgency(b);
+      const priorityDifference = ranks.get(a) - ranks.get(b);
       if (priorityDifference) return priorityDifference;
       if (a.status === 'open' && b.status === 'open' && a.dueAt && b.dueAt) {
         return new Date(a.dueAt) - new Date(b.dueAt);

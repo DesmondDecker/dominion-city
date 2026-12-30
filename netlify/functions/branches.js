@@ -1,3 +1,5 @@
+const Member = require('./models/Member');
+const { classify } = require('./lib/errors');
 const { connectDB } = require('./lib/db');
 const { requireAuth, assertBranchAccess } = require('./lib/auth');
 const { getChurchId } = require('./lib/church');
@@ -8,7 +10,7 @@ const mongoose = require('mongoose');
 exports.handler = async (event) => {
   try {
     await connectDB();
-    const authUser = requireAuth(event);
+    const authUser = await requireAuth(event, 'branches');
     const params = event.queryStringParameters || {};
 
     if (event.httpMethod === 'GET') {
@@ -90,12 +92,16 @@ exports.handler = async (event) => {
       if (existing.identityKey === 'primary') {
         return { statusCode: 409, body: JSON.stringify({ error: 'The primary branch is part of this church identity and cannot be deleted' }) };
       }
+      if (await Member.exists({ branch: params.id })) {
+        return { statusCode: 409, body: JSON.stringify({ error: 'Move this branch\u2019s members to another branch before deleting it' }) };
+      }
       await Branch.findByIdAndDelete(params.id);
       return { statusCode: 200, body: JSON.stringify({ success: true }) };
     }
 
     return { statusCode: 405, body: 'Method not allowed' };
   } catch (err) {
+    await classify(err);
     if (!err.statusCode) console.error('branches error:', err);
     return {
       statusCode: err.statusCode || 500,

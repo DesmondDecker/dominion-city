@@ -1,3 +1,4 @@
+const { classify } = require('./lib/errors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
@@ -200,6 +201,7 @@ exports.handler = async (event) => {
         console.error('bootstrap lock cleanup error:', lockError);
       }
     }
+    await classify(err);
     if (!err.statusCode) console.error('bootstrap error:', err);
     return {
       statusCode: err.statusCode || 500,

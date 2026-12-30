@@ -1,4 +1,4 @@
-import { getDB, queueWrite } from './db';
+import { getDB, replaceCached, queueWrite } from './db';
 
 export async function loadTerritories({ onCached } = {}) {
   const db = await getDB();
@@ -12,12 +12,9 @@ export async function loadTerritories({ onCached } = {}) {
       });
       if (res.ok) {
         const fresh = await res.json();
-        const tx = db.transaction('territories', 'readwrite');
-        await tx.store.clear();
-        for (const t of fresh) await tx.store.put(t);
-        await tx.done;
+        const merged = await replaceCached('territories', fresh);
         onCached?.(fresh);
-        return fresh;
+        return merged;
       }
     } catch {
       // fall through to local

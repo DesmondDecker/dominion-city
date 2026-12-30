@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
-import { activateSession, clearLocalSession, getDB, queueWrite, syncOutbox, getOutboxStatus, retryFailedOutbox, DB_NAME } from '../db';
+import { activateSession, clearLocalSession, getDB, queueWrite, syncOutbox, getOutboxStatus, retryFailedOutbox, listFailedWrites, discardFailedWrite, replaceCached, DB_NAME } from '../db';
 import { loadCallCenterQueue, recordCallInteraction, scheduleMemberFollowUp } from '../callCenter';
 import { loadAttendanceRegistersForDay } from '../attendanceRegisters';
 import { loadMembers } from '../members';
@@ -49,7 +49,8 @@ describe('offline sync engine', () => {
     await activateSession(newToken);
 
     expect(await db.getAll('members')).toEqual([]);
-    expect(await db.getAll('outbox')).toEqual([]);
+    // unsynced work is preserved for its author
+    expect((await db.getAll('outbox')).every((i) => i.sessionId && !i.synced)).toBe(true);
   });
 
   test('the first identified login clears legacy unscoped cached data', async () => {
@@ -380,4 +381,39 @@ describe('offline sync engine', () => {
     expect(status.pending).toBe(1);
     expect(status.failed).toBe(0);
   });
+});
+
+test.each([401, 408, 429])('HTTP %i leaves a queued write pending, and logout keeps it', async (status) => {
+  const token = `x.${btoa(JSON.stringify({ userId: 'u1' }))}.x`;
+  localStorage.setItem('token', token);
+  const db = await getDB();
+  await db.clear('outbox');
+  global.fetch = vi.fn(async () => ({ ok: false, status }));
+  await queueWrite({ method: 'POST', url: '/api/checkins', body: {} });
+  await syncOutbox();
+  await clearLocalSession();
+  expect(await getOutboxStatus()).toEqual({ pending: 1, failed: 0 });
+});
+
+test('a rejected write keeps its reason and can be discarded', async () => {
+  localStorage.setItem('token', `x.${btoa(JSON.stringify({ userId: 'u2' }))}.x`);
+  (await getDB()).clear('outbox');
+  global.fetch = vi.fn(async () => ({ ok: false, status: 400, json: async () => ({ error: 'Phone is invalid' }) }));
+  await queueWrite({ method: 'POST', url: '/api/members', body: {} });
+  await syncOutbox();
+  const [item] = await listFailedWrites();
+  expect(item.error).toBe('Phone is invalid');
+  await discardFailedWrite(item.id);
+  expect(await listFailedWrites()).toEqual([]);
+});
+
+test('a server refresh removes deleted records but keeps unsynced edits', async () => {
+  const db = await getDB();
+  await db.clear('outbox');
+  await db.clear('members');
+  await db.put('members', { _id: 'gone' });
+  await db.put('members', { _id: 'edited', firstName: 'New' });
+  await db.add('outbox', { url: '/api/members?id=edited', synced: false });
+  await replaceCached('members', [{ _id: 'edited', firstName: 'Old' }]);
+  expect(await db.getAll('members')).toEqual([{ _id: 'edited', firstName: 'New' }]);
 });

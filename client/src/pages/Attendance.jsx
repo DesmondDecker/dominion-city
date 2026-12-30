@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { createMember, loadMembers } from '../lib/members';
 import { recordCheckIns, loadRangeCheckins } from '../lib/checkIn';
@@ -77,6 +77,9 @@ export default function Attendance() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [finalizationOpen, setFinalizationOpen] = useState(false);
+  const [changes, setChanges] = useState(0); // marks made by the user
+  const [undoStatuses, setUndoStatuses] = useState(null);
+  const savedChanges = useRef(0);
 
   function changeBranch(nextBranchId) {
     setBranchId(nextBranchId);
@@ -119,6 +122,8 @@ export default function Attendance() {
       return;
     }
 
+    savedChanges.current = changes;
+    setUndoStatuses(null);
     let active = true;
     const timeout = setTimeout(() => {
       setLoading(true);
@@ -293,10 +298,13 @@ export default function Attendance() {
 
   function updateStatus(memberId, status) {
     setStatuses((previous) => new Map(previous).set(String(memberId), status));
+    setChanges((n) => n + 1);
     setNotice('');
   }
 
   function markAllPresent() {
+    setUndoStatuses(statuses);
+    setChanges((n) => n + 1);
     setStatuses((previous) => {
       const next = new Map(previous);
       for (const member of visibleMembers) {
@@ -309,7 +317,40 @@ export default function Attendance() {
     setNotice('');
   }
 
+  function undoMarkAll() {
+    setStatuses(undoStatuses);
+    setUndoStatuses(null);
+    setChanges((n) => n + 1);
+  }
+
+  // Draft marks save themselves, so a refresh or closed tab doesn't lose them.
+  // Finalized registers still need an explicit save.
+  useEffect(() => {
+    if (!sessionStarted || register?.status === 'finalized' || saving || loading) return undefined;
+    if (changes === savedChanges.current) return undefined;
+    const timer = setTimeout(() => saveRegister(false), 1500);
+    return () => clearTimeout(timer);
+  }, [changes, saving, loading, sessionStarted]);
+
+  function markOnEnter(event) {
+    if (event.key !== 'Enter' || !sessionStarted || !query.trim() || visibleMembers.length !== 1) return;
+    event.preventDefault();
+    const [match] = visibleMembers;
+    if (match.pendingSync || String(match._id).startsWith('local-')) return;
+    updateStatus(match._id, 'present');
+    setQuery('');
+  }
+
+  const followUps = register?.status === 'finalized'
+    ? members
+        .filter((m) => !m.pendingSync && !String(m._id).startsWith('local-'))
+        .map((m) => ({ member: m, status: statuses.get(String(m._id)) }))
+        .filter(({ member, status }) => status === 'absent' || (status === 'present' && member.status === 'visitor'))
+        .sort((a, b) => Number(b.member.status === 'visitor') - Number(a.member.status === 'visitor'))
+    : [];
+
   async function saveRegister(finalize = false) {
+    savedChanges.current = changes;
     if (!serviceIsReady) {
       setError('Select a branch, service, date, and start time before saving.');
       return;
@@ -380,7 +421,11 @@ export default function Attendance() {
       });
       rememberServiceTemplate();
       setRegister(saved);
-      setStatuses(nextStatuses);
+      // A draft save must not overwrite marks made while it was running.
+      if (finalize) {
+        setStatuses(nextStatuses);
+        setUndoStatuses(null);
+      }
       setCheckins(nextCheckins);
       setNotice(
         !navigator.onLine || saved.pendingSync
@@ -594,6 +639,26 @@ export default function Attendance() {
 
               {error && <div className="attendance-error" role="alert">{error}</div>}
               {notice && <div className="attendance-notice" role="status">{notice}</div>}
+              {undoStatuses && register?.status !== 'finalized' && (
+                <button type="button" className="btn btn-secondary attendance-no-print" onClick={undoMarkAll}>Undo mark all</button>
+              )}
+              {followUps.length > 0 && (
+                <details className="sync-issues attendance-no-print" open>
+                  <summary>Follow up next ({followUps.length})</summary>
+                  <ul>
+                    {followUps.slice(0, 10).map(({ member, status }) => (
+                      <li key={member._id}>
+                        <div>
+                          <strong>{member.firstName} {member.lastName}</strong>
+                          <span>{status === 'present' ? 'Visitor who attended' : 'Absent'}{member.phone ? ` · ${member.phone}` : ''}</span>
+                        </div>
+                        <Link to={`/call-center?memberId=${encodeURIComponent(member._id)}`} className="attendance-follow-up-link">Follow up</Link>
+                      </li>
+                    ))}
+                  </ul>
+                  {followUps.length > 10 && <Link to="/call-center">Open the Call Centre for the rest</Link>}
+                </details>
+              )}
 
               {visitorFormOpen && (
                 <VisitorForm branchId={branchId} onCancel={() => setVisitorFormOpen(false)} onSubmit={addVisitor} />
@@ -620,7 +685,7 @@ export default function Attendance() {
                 <div className="attendance-list-toolbar attendance-no-print">
                   <label className="attendance-search">
                     <AttendanceIcon name="search" />
-                    <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name or member ID" aria-label="Search members by name or ID" />
+                    <input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={markOnEnter} placeholder="Type a name, press Enter to mark present" aria-label="Search members by name or ID" />
                     {query && <button type="button" onClick={() => setQuery('')} aria-label="Clear search">×</button>}
                   </label>
                   <label className="attendance-filter-select">

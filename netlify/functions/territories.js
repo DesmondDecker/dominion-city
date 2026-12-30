@@ -1,3 +1,4 @@
+const { classify } = require('./lib/errors');
 const { connectDB } = require('./lib/db');
 const { requireAuth, assertTerritoryAccess } = require('./lib/auth');
 const { getChurchId } = require('./lib/church');
@@ -56,7 +57,7 @@ async function validateParent(parentId, type, churchId, currentId) {
 exports.handler = async (event) => {
   try {
     await connectDB();
-    const authUser = requireAuth(event);
+    const authUser = await requireAuth(event, 'territories');
     const params = event.queryStringParameters || {};
 
     if (event.httpMethod === 'GET' && params.id) {
@@ -132,6 +133,7 @@ exports.handler = async (event) => {
 
     return { statusCode: 405, body: 'Method not allowed' };
   } catch (err) {
+    await classify(err);
     if (!err.statusCode) console.error('territories error:', err);
     return {
       statusCode: err.statusCode || 500,

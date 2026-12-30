@@ -5,7 +5,9 @@ import { getCurrentUser } from '../lib/session';
 import { clearLocalSession, getOutboxStatus, retryFailedOutbox, syncOutbox } from '../lib/db';
 import { loadCallCenterQueue } from '../lib/callCenter';
 import { loadMembers } from '../lib/members';
-import { preloadRoutePage } from '../pages/pageLoaders';
+import { pageLoaders, preloadRoutePage } from '../pages/pageLoaders';
+import SaveToast from './SaveToast';
+import SyncIssues from './SyncIssues';
 import InstallButton from './InstallButton';
 
 const ADMIN_ROLES = ['national_admin', 'territory_admin', 'branch_admin'];
@@ -44,7 +46,7 @@ const ROUTE_PREFETCH_URLS = {
   '/branches': ['/api/branches', '/api/territories'],
   '/members': ['/api/members', '/api/branches'],
   '/call-center': ['/api/call-center', '/api/members', '/api/branches', '/api/departments'],
-  '/checkin': ['/api/members', '/api/branches', '/api/departments', '/api/attendance-registers'],
+  '/checkin': ['/api/members', '/api/branches', '/api/departments'],
   '/events': ['/api/events'],
   '/departments': ['/api/departments', '/api/members'],
   '/welfare': ['/api/welfare-cases', '/api/members'],
@@ -181,6 +183,18 @@ export default function Layout() {
     };
   }, [globalSearch, userScopeKey]);
 
+  // Fetch page code in the background so moving between pages doesn't pause.
+  useEffect(() => {
+    if (navigator.connection?.saveData) return undefined;
+    const timer = window.setTimeout(() => {
+      Object.values(pageLoaders).forEach((load) => load().catch(() => {}));
+      // Have the call queue ready before anyone opens it.
+      const branches = getCurrentUser()?.branches;
+      loadCallCenterQueue({ branchId: branches?.length === 1 ? branches[0] : '' }).catch(() => {});
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   async function handleSync(retryFailed = false) {
     if (!online || syncing) return;
     setSyncing(true);
@@ -189,7 +203,7 @@ export default function Layout() {
       const status = retryFailed ? await retryFailedOutbox() : (await syncOutbox(), await getOutboxStatus());
       setOutboxStatus(status);
       if (status.pending || status.failed) {
-        setSyncError(`${status.pending} pending and ${status.failed} failed. Review failed records and retry after correcting them.`);
+        setSyncError(`${status.pending} pending and ${status.failed} failed. Review failed records and retry after correcting them. If your session expired, sign in again; pending records are kept.`);
       }
     } catch (error) {
       setSyncError(error.message || 'Sync could not be completed.');
@@ -206,6 +220,8 @@ export default function Layout() {
   }
 
   async function handleLogout() {
+    const { pending, failed } = await getOutboxStatus();
+    if (pending + failed > 0 && !window.confirm(`${pending + failed} records haven’t synced. They stay on this device and are sent only when you sign in again. Sign out?`)) return;
     await clearLocalSession();
     localStorage.removeItem('token');
     window.location.href = '/login';
@@ -415,6 +431,8 @@ export default function Layout() {
             </div>
           )}
         </div>
+        <SyncIssues count={outboxStatus.failed} onChange={() => getOutboxStatus().then(setOutboxStatus)} />
+        <SaveToast />
         <main
           className={`app-main${isAttendancePage ? ' attendance-main' : ''}`}
           style={{ flex: 1, padding: '32px', maxWidth: 1480, width: '100%' }}

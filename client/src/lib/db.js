@@ -26,30 +26,33 @@ export function getSessionIdentity(token) {
   }
 }
 
+// Unsynced writes survive logout and user switches. Each is tagged with its
+// author and only ever sent under that author's token.
+async function clearCaches(db) {
+  const tx = db.transaction([...CACHE_STORE_NAMES, 'outbox'], 'readwrite');
+  for (const name of CACHE_STORE_NAMES) await tx.objectStore(name).clear();
+  const outbox = tx.objectStore('outbox');
+  for (const item of await outbox.getAll()) {
+    if (item.synced || !item.sessionId) await outbox.delete(item.id);
+  }
+  await tx.done;
+  await globalThis.caches?.delete('api-get-cache');
+}
+
 export async function activateSession(token) {
   const identity = getSessionIdentity(token);
   if (!identity) throw new Error('Cannot activate an invalid session');
   const previousIdentity = localStorage.getItem('activeSessionIdentity');
   if (!previousIdentity || previousIdentity !== identity) {
     const db = await getDB();
-    const tx = db.transaction([...CACHE_STORE_NAMES, 'outbox'], 'readwrite');
-    for (const storeName of CACHE_STORE_NAMES) {
-      if (tx.objectStoreNames.contains(storeName)) await tx.objectStore(storeName).clear();
-    }
-    if (tx.objectStoreNames.contains('outbox')) await tx.objectStore('outbox').clear();
-    await tx.done;
+    await clearCaches(db);
   }
   localStorage.setItem('activeSessionIdentity', identity);
 }
 
 export async function clearLocalSession() {
   const db = await getDB();
-  const tx = db.transaction([...CACHE_STORE_NAMES, 'outbox'], 'readwrite');
-  for (const storeName of CACHE_STORE_NAMES) {
-    if (tx.objectStoreNames.contains(storeName)) await tx.objectStore(storeName).clear();
-  }
-  if (tx.objectStoreNames.contains('outbox')) await tx.objectStore('outbox').clear();
-  await tx.done;
+  await clearCaches(db);
   localStorage.removeItem('activeSessionIdentity');
 }
 
@@ -122,6 +125,8 @@ export async function queueWrite({ method, url, body, localStore, tempId }) {
   };
   const id = await db.add('outbox', entry);
 
+  window.dispatchEvent(new CustomEvent('dominion:write-queued'));
+
   if (navigator.onLine) {
     // fire and forget — don't block the caller
     syncOutbox().catch(() => {});
@@ -181,16 +186,30 @@ async function runSync() {
               await tx.store.put(serverRecord);
             }
             await tx.done;
+            // Later queued writes may still point at the temporary ID.
+            if (serverRecord?._id) {
+              for (const other of pending) {
+                const text = JSON.stringify([other.url, other.body ?? null]);
+                if (other === item || !text.includes(item.tempId)) continue;
+                const [url, body] = JSON.parse(text.replaceAll(item.tempId, serverRecord._id));
+                Object.assign(other, { url, body: other.body ? body : other.body });
+                await db.put('outbox', other);
+              }
+            }
           } catch {
             // response wasn't JSON or reconciliation failed — the outbox
             // write still succeeded server-side, just leave the temp
             // record as-is rather than lose data.
           }
         }
-      } else if (res.status >= 400 && res.status < 500) {
+      } else if (res.status === 401) {
+        break; // expired session: keep everything pending until sign-in
+      } else if (![408, 429].includes(res.status) && res.status >= 400 && res.status < 500) {
         // Won't succeed on retry (bad request, forbidden, etc.) —
         // mark failed so the UI can surface it instead of retrying forever.
         item.failed = true;
+        item.status = res.status;
+        item.error = (await res.json?.().catch(() => null))?.error || '';
         await db.put('outbox', item);
       }
       // 5xx / network hiccup: leave queued, untouched, retry next pass
@@ -204,7 +223,8 @@ async function runSync() {
 // For a "N items pending / failed" indicator in the UI.
 export async function getOutboxStatus() {
   const db = await getDB();
-  const all = await db.getAll('outbox');
+  const me = getSessionIdentity(localStorage.getItem('token') || '');
+  const all = (await db.getAll('outbox')).filter((i) => !i.sessionId || i.sessionId === me);
   const pending = all.filter((i) => !i.synced && !i.failed).length;
   const failed = all.filter((i) => i.failed).length;
   return { pending, failed };
@@ -227,4 +247,46 @@ export function registerSyncOnReconnect() {
   window.addEventListener('online', () => {
     syncOutbox().catch(() => {});
   });
+}
+
+export async function listFailedWrites() {
+  const me = getSessionIdentity(localStorage.getItem('token') || '');
+  const all = await (await getDB()).getAll('outbox');
+  return all.filter((i) => i.failed && (!i.sessionId || i.sessionId === me));
+}
+
+// Explicit, user-confirmed removal of a write the server rejected.
+export async function discardFailedWrite(id) {
+  const db = await getDB();
+  const item = await db.get('outbox', id);
+  if (!item?.failed) return;
+  if (item.localStore && item.tempId) await db.delete(item.localStore, item.tempId);
+  await db.delete('outbox', id);
+}
+
+// Mirror a server list into the cache: drop records the server no longer has,
+// but never overwrite or remove work that has not synced yet.
+export async function replaceCached(storeName, fresh, inScope = () => true) {
+  const db = await getDB();
+  const unsynced = (await db.getAll('outbox')).filter((i) => !i.synced);
+  const pending = new Set(unsynced.flatMap((i) => [i.tempId, i.url.match(/[?&]id=([^&]+)/)?.[1]]).filter(Boolean));
+  const freshIds = new Set(fresh.map((r) => String(r._id)));
+  const tx = db.transaction(storeName, 'readwrite');
+  const cached = new Map((await tx.store.getAll()).map((r) => [String(r._id), r]));
+  for (const [id, record] of cached) {
+    if (inScope(record) && !freshIds.has(id) && !pending.has(id)) await tx.store.delete(record._id);
+  }
+  const result = [];
+  for (const record of fresh) {
+    const id = String(record._id);
+    if (!pending.has(id)) {
+      await tx.store.put(record);
+      result.push(record);
+    } else if (cached.has(id)) result.push(cached.get(id));
+  }
+  for (const [id, record] of cached) {
+    if (pending.has(id) && !freshIds.has(id) && inScope(record)) result.push(record);
+  }
+  await tx.done;
+  return result;
 }

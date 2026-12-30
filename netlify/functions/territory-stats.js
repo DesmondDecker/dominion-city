@@ -1,3 +1,4 @@
+const { classify } = require('./lib/errors');
 const { connectDB } = require('./lib/db');
 const { requireAuth } = require('./lib/auth');
 const Branch = require('./models/Branch');
@@ -11,7 +12,7 @@ const CheckIn = require('./models/CheckIn');
 exports.handler = async (event) => {
   try {
     await connectDB();
-    const authUser = requireAuth(event);
+    const authUser = await requireAuth(event, 'territory-stats');
 
     if (!['national_admin', 'territory_admin', 'branch_admin'].includes(authUser.role)) {
       return { statusCode: 403, body: JSON.stringify({ error: 'Requires an admin role' }) };
@@ -47,6 +48,7 @@ exports.handler = async (event) => {
 
     return { statusCode: 200, body: JSON.stringify({ asOf: new Date().toISOString(), branches: perBranch }) };
   } catch (err) {
+    await classify(err);
     if (!err.statusCode) console.error('territory-stats error:', err);
     return {
       statusCode: err.statusCode || 500,

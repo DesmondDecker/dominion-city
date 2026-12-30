@@ -1,3 +1,4 @@
+const { classify } = require('./lib/errors');
 const crypto = require('crypto');
 const { connectDB } = require('./lib/db');
 const { requireAuth, assertBranchAccess } = require('./lib/auth');
@@ -40,7 +41,7 @@ async function createUniqueInviteCode() {
 exports.handler = async (event) => {
   try {
     await connectDB();
-    const authUser = requireAuth(event);
+    const authUser = await requireAuth(event, 'staff-invites');
 
     if (event.httpMethod === 'GET') {
       if (!['national_admin', 'territory_admin', 'branch_admin'].includes(authUser.role)) {
@@ -49,7 +50,12 @@ exports.handler = async (event) => {
       const query =
         authUser.role === 'national_admin'
           ? { acceptedAt: { $exists: false } }
-          : { acceptedAt: { $exists: false }, branches: { $in: authUser.branches || [] } };
+          : {
+              // Codes grant the invited role, so only show invites entirely within the viewer's authority.
+              acceptedAt: { $exists: false },
+              role: { $nin: ['national_admin', 'territory_admin'] },
+              branches: { $in: authUser.branches || [], $not: { $elemMatch: { $nin: authUser.branches || [] } } },
+            };
       const invites = await StaffInvite.find(query).sort({ createdAt: -1 });
       return { statusCode: 200, body: JSON.stringify(invites) };
     }
@@ -109,6 +115,7 @@ exports.handler = async (event) => {
 
     return { statusCode: 405, body: 'Method not allowed' };
   } catch (err) {
+    await classify(err);
     if (!err.statusCode) console.error('staff-invites error:', err);
     return {
       statusCode: err.statusCode || 500,

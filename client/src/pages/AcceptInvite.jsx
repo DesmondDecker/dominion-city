@@ -1,3 +1,4 @@
+import PasswordInput from '../components/PasswordInput';
 import { useEffect, useState } from 'react';
 import { activateSession } from '../lib/db';
 import { useSearchParams } from 'react-router-dom';
@@ -121,9 +122,8 @@ export default function AcceptInvite() {
               <strong>{invite.role.replace('_', ' ')}</strong>.
             </p>
             <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-500)', marginBottom: 6 }}>Password</label>
-            <input
+            <PasswordInput
               style={inputStyle}
-              type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="At least 8 characters"

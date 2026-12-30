@@ -92,12 +92,15 @@ function validateMetric(metric) {
   };
 }
 
+const { connectDB } = require('./lib/db');
+const OpsEvent = require('./models/OpsEvent');
+
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, headers: { Allow: 'POST' }, body: 'Method not allowed' };
   }
   try {
-    requireAuth(event);
+    await requireAuth(event);
     if ((event.body || '').length > 8_192) {
       return { statusCode: 413, body: JSON.stringify({ error: 'Metrics payload is too large' }) };
     }
@@ -108,6 +111,13 @@ exports.handler = async (event) => {
     const metrics = payload.metrics.map(validateMetric);
     if (metrics.some((metric) => metric === null)) {
       return { statusCode: 400, body: JSON.stringify({ error: 'Metrics contain an unsupported name, route, endpoint, or value' }) };
+    }
+
+    try {
+      await connectDB();
+      await OpsEvent.insertMany(metrics.map((m) => ({ kind: 'metric', source: m.route || m.endpoint, name: m.name, value: m.value })));
+    } catch {
+      console.error('Metrics could not be stored');
     }
 
     console.info(JSON.stringify({

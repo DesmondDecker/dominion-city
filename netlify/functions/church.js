@@ -1,3 +1,4 @@
+const { classify } = require('./lib/errors');
 const { connectDB } = require('./lib/db');
 const { requireAuth } = require('./lib/auth');
 const { getOrCreateChurch } = require('./lib/church');
@@ -6,7 +7,7 @@ const Church = require('./models/Church');
 exports.handler = async (event) => {
   try {
     await connectDB();
-    const authUser = requireAuth(event);
+    const authUser = await requireAuth(event, 'church');
 
     if (event.httpMethod === 'GET') {
       const church = await getOrCreateChurch();
@@ -38,6 +39,7 @@ exports.handler = async (event) => {
 
     return { statusCode: 405, body: 'Method not allowed' };
   } catch (err) {
+    await classify(err);
     if (!err.statusCode) console.error('church error:', err);
     return {
       statusCode: err.statusCode || 500,

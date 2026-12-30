@@ -27,6 +27,10 @@ const UserSchema = new mongoose.Schema(
     territories: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Territory' }],
 
     lastLoginAt: Date,
+    active: { type: Boolean, default: true },
+    tokenVersion: { type: Number, default: 0 }, // raising it signs the user out everywhere
+    resetCodeHash: String,
+    resetExpiresAt: Date,
   },
   { timestamps: true }
 );

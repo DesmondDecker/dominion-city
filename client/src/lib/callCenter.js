@@ -90,7 +90,13 @@ function buildLocalQueue({ branchId, members, departments, contacts, savedTasks,
   });
 }
 
+// Last list shown this session, so returning to the screen draws immediately.
+// Keyed by token so one user never sees another's list.
+const recent = new Map();
+
 export async function loadCallCenterQueue({ branchId, onCached } = {}) {
+  const key = `${localStorage.getItem('token')}|${branchId || ''}`;
+  if (recent.has(key)) onCached?.(recent.get(key));
   const db = await getDB();
   const user = getCurrentUser();
   const allowedBranches = user?.role === 'national_admin'
@@ -104,15 +110,27 @@ export async function loadCallCenterQueue({ branchId, onCached } = {}) {
     db.getAll('branches'),
   ]);
   const localTasks = buildLocalQueue({ branchId, members, departments, contacts, savedTasks, branches, allowedBranches });
-  onCached?.({
-    tasks: localTasks,
-    totals: summarize(localTasks),
-  });
+  if (!recent.has(key)) onCached?.({ tasks: localTasks, totals: summarize(localTasks) });
 
   if (navigator.onLine) {
     const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
     let response;
     try {
+      // Nothing saved yet: show the first rows while the full list downloads.
+      if (!recent.has(key) && !localTasks.length) {
+        const first = await fetch(`/api/call-center${query ? `${query}&` : '?'}limit=50`, {
+          headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
+        });
+        const page = first.ok ? await first.json() : null;
+        if (page?.tasks?.length) {
+          onCached?.({
+            ...page,
+            warning: page.total > page.tasks.length
+              ? `Showing the first ${page.tasks.length} of ${page.total}. Counts and search are incomplete while the rest loads.`
+              : '',
+          });
+        }
+      }
       response = await fetch(`/api/call-center${query}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` },
       });
@@ -130,13 +148,14 @@ export async function loadCallCenterQueue({ branchId, onCached } = {}) {
       .filter((task) => !remoteKeys.has(task.sourceKey));
     const tasks = [...data.tasks, ...localOnlyTasks];
     const tx = db.transaction('callCenterTasks', 'readwrite');
-    for (const task of data.tasks) await tx.store.put(task);
+    await Promise.all(data.tasks.map((task) => tx.store.put(task)));
     await tx.done;
     const result = {
       ...data,
       tasks,
       totals: summarize(tasks),
     };
+    recent.set(key, result);
     onCached?.(result);
     return result;
   }
@@ -149,6 +168,7 @@ export async function loadCallCenterQueue({ branchId, onCached } = {}) {
 }
 
 export async function recordCallInteraction(task, { outcome, notes, nextFollowUpAt }) {
+  recent.clear();
   if (!CONTACT_OUTCOMES.has(outcome)) throw new Error('Choose a valid call outcome.');
   if (outcome === 'follow_up' && !nextFollowUpAt) {
     throw new Error('Choose a date for the next call.');
@@ -188,6 +208,7 @@ export async function recordCallInteraction(task, { outcome, notes, nextFollowUp
 }
 
 export async function scheduleMemberFollowUp(member, { reason, dueAt }) {
+  recent.clear();
   const memberId = String(member._id);
   if (member.pendingSync || memberId.startsWith('local-')) {
     throw new Error('This person is still syncing. Try scheduling the follow-up once their record has synced.');
@@ -220,6 +241,7 @@ export async function scheduleMemberFollowUp(member, { reason, dueAt }) {
 }
 
 export async function reopenCallTask(task, dueAt = null) {
+  recent.clear();
   const db = await getDB();
   const updated = {
     ...task,

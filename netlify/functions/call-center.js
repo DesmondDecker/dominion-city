@@ -1,3 +1,4 @@
+const { classify } = require('./lib/errors');
 const { connectDB } = require('./lib/db');
 const { requireAuth, assertBranchAccess } = require('./lib/auth');
 const Branch = require('./models/Branch');
@@ -249,12 +250,15 @@ async function resolveSource(authUser, sourceType, sourceId) {
 exports.handler = async (event) => {
   try {
     await connectDB();
-    const authUser = requireAuth(event);
+    const authUser = await requireAuth(event, 'call-center');
     const params = event.queryStringParameters || {};
 
     if (event.httpMethod === 'GET') {
       const queue = await loadQueue(authUser, params.branchId);
-      return { statusCode: 200, body: JSON.stringify(queue) };
+      // ?limit returns the most urgent rows with totals for the whole queue.
+      const limit = Math.min(Number.parseInt(params.limit, 10) || 0, 200);
+      const body = limit > 0 ? { ...queue, tasks: queue.tasks.slice(0, limit), total: queue.tasks.length } : queue;
+      return { statusCode: 200, body: JSON.stringify(body) };
     }
 
     if (event.httpMethod === 'POST') {
@@ -428,6 +432,7 @@ exports.handler = async (event) => {
 
     return { statusCode: 405, body: 'Method not allowed' };
   } catch (err) {
+    await classify(err);
     if (!err.statusCode) console.error('call-center error:', err);
     return {
       statusCode: err.statusCode || 500,

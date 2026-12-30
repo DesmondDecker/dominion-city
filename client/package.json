@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev:api": "node --watch-path=../netlify/functions ../scripts/dev-api.js"
   },
   "dependencies": {
     "react": "^18.2.0",

@@ -1,3 +1,4 @@
+const { classify } = require('./lib/errors');
 const { connectDB } = require('./lib/db');
 const { requireAuth, assertBranchAccess } = require('./lib/auth');
 const { loadCaseWithAccess, scopeCaseQuery } = require('./lib/welfareAccess');
@@ -6,7 +7,7 @@ const WelfareCase = require('./models/WelfareCase');
 exports.handler = async (event) => {
   try {
     await connectDB();
-    const authUser = requireAuth(event);
+    const authUser = await requireAuth(event, 'welfare-cases');
     const id = event.queryStringParameters && event.queryStringParameters.id;
 
     if (event.httpMethod === 'GET' && id) {
@@ -60,6 +61,7 @@ exports.handler = async (event) => {
 
     return { statusCode: 405, body: 'Method not allowed' };
   } catch (err) {
+    await classify(err);
     if (!err.statusCode) console.error('welfare-cases error:', err);
     return {
       statusCode: err.statusCode || 500,

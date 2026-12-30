@@ -1,7 +1,34 @@
 require('./env');
 const jwt = require('jsonwebtoken');
 
-function requireAuth(event) {
+const mongoose = require('mongoose');
+const { can } = require('./permissions');
+
+function deny(statusCode, message) {
+  return Object.assign(new Error(message), { statusCode });
+}
+
+// The token proves who signed in; the database says what they may do now.
+async function requireAuth(event, resource) {
+  const claims = verifyToken(event);
+  let auth = claims;
+  // Unit tests with mocked models have no database.
+  if (mongoose.connection.readyState === 1 || process.env.NODE_ENV !== 'test') {
+    const User = require('../models/User');
+    const user = await User.findById(claims.userId).select('role branches departments territories active tokenVersion').lean();
+    if (!user && process.env.NODE_ENV !== 'test') throw deny(401, 'This account no longer exists');
+    if (user) {
+      if (user.active === false) throw deny(401, 'This account has been deactivated');
+      if ((user.tokenVersion || 0) !== (claims.tv || 0)) throw deny(401, 'Please sign in again');
+      auth = { ...claims, role: user.role, branches: (user.branches || []).map(String),
+        departments: (user.departments || []).map(String), territories: (user.territories || []).map(String) };
+    }
+  }
+  if (resource && !can(auth.role, resource, event.httpMethod)) throw deny(403, 'Your role does not allow this');
+  return auth;
+}
+
+function verifyToken(event) {
   const header = event.headers.authorization || event.headers.Authorization;
   if (!header || !header.startsWith('Bearer ')) {
     const err = new Error('Missing or invalid Authorization header');

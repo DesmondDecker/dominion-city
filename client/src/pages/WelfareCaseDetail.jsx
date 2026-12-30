@@ -1,3 +1,4 @@
+import { getCurrentUser } from '../lib/session';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { getDB } from '../lib/db';
@@ -112,7 +113,7 @@ export default function WelfareCaseDetail() {
       </div>
 
       {tab === 'disbursements' && (
-        <DisbursementPanel disbursements={disbursements} onSubmit={handleDisbursement} />
+        <DisbursementPanel canPay={['national_admin', 'branch_admin'].includes(getCurrentUser()?.role)} canPay={['national_admin', 'branch_admin'].includes(getCurrentUser()?.role)} disbursements={disbursements} onSubmit={handleDisbursement} />
       )}
       {tab === 'visits' && <VisitPanel visits={visits} onSubmit={handleVisit} />}
     </div>
@@ -127,13 +128,14 @@ const inputStyle = {
   fontSize: 14,
 };
 
-function DisbursementPanel({ disbursements, onSubmit }) {
+function DisbursementPanel({ disbursements, onSubmit, canPay }) {
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
 
   return (
     <div className="card">
-      <h2 style={{ marginBottom: 14 }}>Record a disbursement</h2>
+      <h2 style={{ marginBottom: 14 }}>{canPay ? 'Record a disbursement' : 'Disbursements'}</h2>
+      {canPay ? (
       <div style={{ display: 'flex', gap: 10, marginBottom: 16 }}>
         <input
           style={inputStyle}
@@ -158,6 +160,7 @@ function DisbursementPanel({ disbursements, onSubmit }) {
           Record
         </button>
       </div>
+      ) : <p>Only a branch or national admin can record payments.</p>}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {disbursements.length === 0 && (

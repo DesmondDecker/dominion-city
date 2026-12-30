@@ -1,3 +1,4 @@
+const { classify } = require('./lib/errors');
 const { connectDB } = require('./lib/db');
 const { requireAuth, assertBranchAccess } = require('./lib/auth');
 const Member = require('./models/Member');
@@ -9,7 +10,7 @@ function escapeRegex(value) {
 exports.handler = async (event) => {
   try {
     await connectDB();
-    const authUser = requireAuth(event);
+    const authUser = await requireAuth(event, 'members');
     const params = event.queryStringParameters || {};
 
     if (event.httpMethod === 'GET' && params.id) {
@@ -59,9 +60,13 @@ exports.handler = async (event) => {
       assertBranchAccess(authUser, payload.branch);
       if (payload.clientOperationId) {
         const existing = await Member.findOne({ clientOperationId: payload.clientOperationId });
-        if (existing) return { statusCode: 200, body: JSON.stringify(existing) };
+        if (existing) {
+          assertBranchAccess(authUser, existing.branch);
+          return { statusCode: 200, body: JSON.stringify(existing) };
+        }
       }
-      const member = await Member.create(payload);
+      const { _id, transferHistory, ...fields } = payload;
+      const member = await Member.create(fields);
       return { statusCode: 201, body: JSON.stringify(member) };
     }
 
@@ -107,6 +112,7 @@ exports.handler = async (event) => {
 
     return { statusCode: 405, body: 'Method not allowed' };
   } catch (err) {
+    await classify(err);
     if (!err.statusCode) console.error('members error:', err);
     return {
       statusCode: err.statusCode || 500,

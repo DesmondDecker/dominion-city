@@ -1,3 +1,4 @@
+import PasswordInput from '../components/PasswordInput';
 import { useEffect, useState } from 'react';
 import { activateSession } from '../lib/db';
 
@@ -32,10 +33,12 @@ export default function Login() {
       const res = await fetch('/api/auth-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: email.trim(), password }),
       });
       if (!res.ok) {
-        setError('Those details don\u2019t match an account.');
+        setError(res.status === 429 ? 'Too many attempts. Wait a few minutes, then try again.'
+          : res.status >= 500 ? 'The server has a problem right now. Please try again shortly.'
+          : 'That email and password don\u2019t match an account. Ask your admin if you\u2019ve forgotten them.');
         return;
       }
       const data = await res.json();
@@ -75,6 +78,9 @@ export default function Login() {
         </label>
         <input
           type="email"
+          aria-label="Email"
+          autoComplete="username"
+          autoFocus
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           style={{
@@ -90,8 +96,9 @@ export default function Login() {
         <label style={{ display: 'block', fontSize: 13, color: 'var(--ink-500)', marginBottom: 6 }}>
           Password
         </label>
-        <input
-          type="password"
+        <PasswordInput
+          aria-label="Password"
+          autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           style={{
@@ -113,6 +120,9 @@ export default function Login() {
         <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: 8 }} disabled={loading}>
           {loading ? 'Signing in…' : 'Sign in'}
         </button>
+        <a href="/reset-password" style={{ display: 'block', marginTop: 14, fontSize: 13, textAlign: 'center', color: 'var(--blue-600)' }}>
+          Forgot your password?
+        </a>
         <a
           href="/accept-invite"
           style={{ display: 'block', marginTop: 14, fontSize: 13, textAlign: 'center', color: 'var(--blue-600)' }}

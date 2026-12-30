@@ -1,4 +1,4 @@
-import { getDB, queueWrite } from './db';
+import { getDB, replaceCached, queueWrite } from './db';
 
 export async function loadBranches({ onCached } = {}) {
   const db = await getDB();
@@ -13,11 +13,8 @@ export async function loadBranches({ onCached } = {}) {
       });
       if (res.ok) {
         const fresh = await res.json();
-        const tx = db.transaction('branches', 'readwrite');
-        await tx.store.clear();
-        for (const b of fresh) await tx.store.put(b);
-        await tx.done;
-        return fresh;
+        const merged = await replaceCached('branches', fresh);
+        return merged;
       }
     } catch {
       // fall through to local

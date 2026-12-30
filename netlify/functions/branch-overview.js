@@ -1,3 +1,4 @@
+const { classify } = require('./lib/errors');
 const { connectDB } = require('./lib/db');
 const { requireAuth, assertBranchAccess } = require('./lib/auth');
 const Branch = require('./models/Branch');
@@ -9,7 +10,7 @@ const Event = require('./models/Event');
 exports.handler = async (event) => {
   try {
     await connectDB();
-    const authUser = requireAuth(event);
+    const authUser = await requireAuth(event, 'branch-overview');
     const params = event.queryStringParameters || {};
 
     if (!params.branchId) {
@@ -104,6 +105,7 @@ exports.handler = async (event) => {
       }),
     };
   } catch (err) {
+    await classify(err);
     if (!err.statusCode) console.error('branch-overview error:', err);
     return {
       statusCode: err.statusCode || 500,

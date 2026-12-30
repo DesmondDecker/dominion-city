@@ -1,4 +1,4 @@
-import { getDB, queueWrite } from './db';
+import { getDB, replaceCached, queueWrite } from './db';
 import { getMember, updateMember } from './members';
 
 export async function loadDepartments({ onCached } = {}) {
@@ -13,10 +13,7 @@ export async function loadDepartments({ onCached } = {}) {
       });
       if (res.ok) {
         const fresh = await res.json();
-        const tx = db.transaction('departments', 'readwrite');
-        await tx.store.clear();
-        for (const d of fresh) await tx.store.put(d);
-        await tx.done;
+        await replaceCached('departments', fresh);
         const stillPending = local.filter((d) => d.pendingSync && String(d._id).startsWith('local-'));
         const result = [...stillPending, ...fresh];
         onCached?.(result);

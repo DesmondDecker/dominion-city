@@ -1,3 +1,4 @@
+const { classify } = require('./lib/errors');
 const { connectDB } = require('./lib/db');
 const { requireAuth } = require('./lib/auth');
 const Branch = require('./models/Branch');
@@ -20,7 +21,7 @@ const ADMIN_ROLES = ['national_admin', 'territory_admin', 'branch_admin'];
 exports.handler = async (event) => {
   try {
     await connectDB();
-    const authUser = requireAuth(event);
+    const authUser = await requireAuth(event, 'admin-stats');
 
     if (!ADMIN_ROLES.includes(authUser.role)) {
       return { statusCode: 403, body: JSON.stringify({ error: 'Admin dashboard access requires an admin role' }) };
@@ -145,6 +146,7 @@ exports.handler = async (event) => {
       }),
     };
   } catch (err) {
+    await classify(err);
     if (!err.statusCode) console.error('admin-stats error:', err);
     return {
       statusCode: err.statusCode || 500,

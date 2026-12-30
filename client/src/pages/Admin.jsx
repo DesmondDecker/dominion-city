@@ -217,6 +217,10 @@ export default function Admin() {
         </>
       )}
 
+      {/* Waits for the statistics so these cards never jump down the page. */}
+      {!statsLoading && (
+      <>
+      <p><a href="/staff">Manage staff accounts and password resets</a></p>
       <div className="card" style={{ maxWidth: 520, marginBottom: 24 }}>
         <h2 style={{ marginBottom: 14 }}>Invite staff by code</h2>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
@@ -285,6 +289,8 @@ export default function Admin() {
           </div>
         ))}
       </div>
+      </>
+      )}
     </div>
   );
 }

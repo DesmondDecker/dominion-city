@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  // Used by `npm run dev` with `npm run dev:api`; netlify dev handles /api itself.
+  server: { proxy: { '/api': 'http://127.0.0.1:9999' } },
   plugins: [
     react(),
     VitePWA({
@@ -34,8 +36,9 @@ export default defineConfig({
           {
             urlPattern: ({ url, request }) =>
               url.pathname.startsWith('/api/') && request.method === 'GET',
-            handler: 'StaleWhileRevalidate',
-            options: { cacheName: 'api-get-cache' },
+            // Fresh data first, so a saved change never reappears as the old value.
+            handler: 'NetworkFirst',
+            options: { cacheName: 'api-get-cache', networkTimeoutSeconds: 4 },
           },
         ],
       },

@@ -1,5 +1,10 @@
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import ErrorBoundary from './components/ErrorBoundary';
+import { lazy as lazyPage } from 'react';
+const Staff = lazyPage(() => import('./pages/Staff'));
+const ResetPassword = lazyPage(() => import('./pages/ResetPassword'));
+const Developer = lazyPage(() => import('./pages/Developer'));
 import Layout from './components/Layout';
 import RequireAuth from './components/RequireAuth';
 import { reportRouteReady } from './lib/performance';
@@ -35,11 +40,13 @@ function LoadPage({ page: Page }) {
     routeStart.current = { pathname: location.pathname, startedAt: performance.now() };
   }
   return (
+    <ErrorBoundary key={location.pathname}>
     <Suspense fallback={<PageLoading />}>
       <PageReady pathname={location.pathname} routeStart={routeStart}>
         <Page />
       </PageReady>
     </Suspense>
+    </ErrorBoundary>
   );
 }
 
@@ -64,6 +71,7 @@ function PageLoading() {
 export default function App() {
   return (
     <Routes>
+      <Route path="/reset-password" element={<LoadPage page={ResetPassword} />} />
       <Route path="/login" element={<LoadPage page={Login} />} />
       <Route path="/setup" element={<LoadPage page={Setup} />} />
       <Route path="/accept-invite" element={<LoadPage page={AcceptInvite} />} />
@@ -82,6 +90,8 @@ export default function App() {
           <Route path="/departments" element={<LoadPage page={Departments} />} />
           <Route path="/departments/new" element={<LoadPage page={CreateDepartment} />} />
           <Route path="/departments/:id" element={<LoadPage page={DepartmentDetail} />} />
+          <Route path="/staff" element={<LoadPage page={Staff} />} />
+          <Route path="/developer" element={<LoadPage page={Developer} />} />
           <Route path="/checkin" element={<LoadPage page={Attendance} />} />
           <Route path="/admin" element={<LoadPage page={Admin} />} />
           {/* Not built yet — placeholder instead of a blank page */}
