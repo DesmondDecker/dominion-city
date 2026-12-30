@@ -1,6 +1,6 @@
 [build]
   base = "client"
-  command = "npm run build"
+  command = "npm --prefix ../netlify/functions ci --omit=dev && npm run build"
   publish = "dist"
 
 [dev]

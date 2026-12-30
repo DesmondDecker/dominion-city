@@ -2,7 +2,7 @@
   "name": "dominion-city-app-functions",
   "version": "0.1.0",
   "private": true,
-  "description": "Netlify Functions backend \u2014 kept as its own package.json (not the repo root) so Netlify installs these dependencies even though [build].base is set to client.",
+  "description": "Netlify Functions backend dependencies, installed explicitly during the Netlify build because [build].base is set to client.",
   "scripts": {
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"
   },

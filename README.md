@@ -233,7 +233,9 @@ you want to connect to the configured Atlas database.
 1. Push this repo to GitHub.
 2. In Netlify: "Add new site" → connect the repo.
 3. Build settings are already in `netlify.toml` (base: `client`,
-   publish: `client/dist`, functions: `netlify/functions`).
+   publish: `client/dist`, functions: `netlify/functions`). The build
+   installs the Functions' production dependencies from their lockfile
+   before building the client.
 4. Add `MONGODB_URI` and `JWT_SECRET` under Site settings → Environment
    variables.
 5. Deploy.
