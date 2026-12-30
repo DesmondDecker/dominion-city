@@ -8,6 +8,10 @@ const FIELD_BY_HEADER = {
   dob: 'dateOfBirth',
   address: 'address',
   occupation: 'occupation',
+  name: 'fullName',
+  fullname: 'fullName',
+  profession: 'occupation',
+  phonenumber: 'phone',
 };
 
 export function memberFieldForHeader(header) {
@@ -75,8 +79,8 @@ export function parseMemberRecords(records) {
   if (records.length < 2) throw new Error('Member file must include a header row and at least one member.');
 
   const headers = records[0].cells.map(memberFieldForHeader);
-  if (!headers.includes('firstName') || !headers.includes('lastName')) {
-    throw new Error('File headers must include firstName and lastName.');
+  if ((!headers.includes('firstName') || !headers.includes('lastName')) && !headers.includes('fullName')) {
+    throw new Error('File headers must include firstName and lastName, or a full NAME column.');
   }
 
   const rows = [];
@@ -90,10 +94,17 @@ export function parseMemberRecords(records) {
     headers.forEach((field, index) => {
       if (field) row[field] = record.cells[index];
     });
+    const fullName = (row.fullName || '').trim();
+    if (!row.firstName && fullName) {
+      const nameParts = fullName.split(/\s+/);
+      row.firstName = nameParts.shift();
+      row.lastName = row.lastName || nameParts.join(' ');
+    }
+    delete row.fullName;
     row.firstName = (row.firstName || '').trim();
     row.lastName = (row.lastName || '').trim();
     if (!row.firstName || !row.lastName) {
-      errors.push(`Row ${record.line}: firstName and lastName are required.`);
+      errors.push(`Row ${record.line}: enter firstName and lastName, or a full NAME with at least two words.`);
       continue;
     }
     if (row.status && !['member', 'visitor', 'at-risk'].includes(row.status.toLowerCase())) {

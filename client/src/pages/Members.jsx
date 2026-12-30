@@ -26,6 +26,7 @@ export default function Members() {
   const [importBranch, setImportBranch] = useState('');
   const [importRows, setImportRows] = useState([]);
   const [importErrors, setImportErrors] = useState([]);
+  const [importWarnings, setImportWarnings] = useState([]);
   const [importSkipped, setImportSkipped] = useState([]);
   const [importNotice, setImportNotice] = useState('');
   const [importing, setImporting] = useState(false);
@@ -72,6 +73,7 @@ export default function Members() {
     const file = event.target.files?.[0];
     setImportRows([]);
     setImportErrors([]);
+    setImportWarnings([]);
     setImportSkipped([]);
     setImportNotice('');
     if (!file) return;
@@ -92,6 +94,7 @@ export default function Members() {
         : parseMemberCsv(await file.text());
       setImportRows(parsed.rows);
       setImportErrors(parsed.errors);
+      setImportWarnings(parsed.warnings || []);
       if (parsed.rows.length > 500) {
         setImportErrors((errors) => [...errors, 'CSV imports are limited to 500 rows at a time.']);
       }
@@ -165,8 +168,7 @@ export default function Members() {
         <section className="card" style={{ marginBottom: 16 }}>
           <h2 style={{ marginBottom: 8 }}>Import members from CSV or Excel</h2>
           <p style={{ color: 'var(--ink-500)', marginBottom: 12 }}>
-            Choose a branch and upload up to 500 rows. Required columns: firstName and lastName.
-            Optional columns: phone, email, status, dateOfBirth (YYYY-MM-DD), address, occupation.
+            Choose a branch and upload up to 500 rows. Use firstName and lastName, or a full NAME (split at the first space). Optional columns: phone, email, status, dateOfBirth (CSV: YYYY-MM-DD; Excel: YYYY-MM-DD or D/M/YYYY), address, occupation. Excel headers PHONE NUMBER and PROFESSION are also supported.
             Upload a .csv or .xlsx file (the first worksheet is used). Matching email or phone records are skipped; new rows default to member.
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 12, marginBottom: 12 }}>
@@ -190,6 +192,11 @@ export default function Members() {
           {importSkipped.length > 0 && (
             <ul style={{ color: 'var(--ink-500)', marginTop: 8 }}>
               {importSkipped.slice(0, 10).map((item) => <li key={`${item.row}:${item.reason}`}>Row {item.row}: {item.reason}</li>)}
+            </ul>
+          )}
+          {importWarnings.length > 0 && (
+            <ul role="status" style={{ color: 'var(--ink-500)', marginTop: 8 }}>
+              {importWarnings.slice(0, 10).map((warning) => <li key={warning}>{warning}</li>)}
             </ul>
           )}
           {importErrors.length > 0 && (

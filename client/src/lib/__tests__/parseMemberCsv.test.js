@@ -24,35 +24,47 @@ describe('parseMemberCsv', () => {
   });
 
   describe('parseMemberExcelRows', () => {
-    it('converts Excel date cells and parses supported member fields', () => {
+    it('maps the attached workbook format, including spacer columns and day-first text dates', () => {
       const result = parseMemberExcelRows([
-        ['First Name', 'Last Name', 'Email', 'Date of Birth', 'Address', 'Occupation'],
-        ['Ada', 'Lovelace', 'ada@example.com', new Date('1815-12-10T00:00:00.000Z'), '12 Example Street', 'Mathematician'],
-        ['Grace', 'Hopper', '', 25569, '', 'Computer scientist'],
+        ['NAME', '', 'ADDRESS', '', '', 'PHONE NUMBER', '', '', 'DATE OF BIRTH', '', '', 'PROFESSION'],
+        ['Ada Augusta Lovelace', '', '12 Example Street', '', '', '555-0101', '', '', '23/06/1815', '', '', 'Mathematician'],
+        ['Grace Hopper', '', '1 Example Road', '', '', '555-0102', '', '', new Date('1906-12-09T00:00:00.000Z'), '', '', 'Computer scientist'],
       ]);
 
       expect(result.errors).toEqual([]);
       expect(result.rows).toHaveLength(2);
       expect(result.rows[0]).toMatchObject({
         firstName: 'Ada',
-        lastName: 'Lovelace',
-        dateOfBirth: '1815-12-10',
+        lastName: 'Augusta Lovelace',
+        address: '12 Example Street',
+        phone: '555-0101',
+        dateOfBirth: '1815-06-23',
         occupation: 'Mathematician',
       });
+      expect(result.rows[0]).not.toHaveProperty('fullName');
       expect(result.rows[1]).toMatchObject({
         firstName: 'Grace',
-        dateOfBirth: '1970-01-01',
+        lastName: 'Hopper',
+        dateOfBirth: '1906-12-09',
       });
     });
 
-    it('rejects empty workbooks and validates row data', () => {
+    it('reports unrecognized DOB text as a warning and rejects invalid calendar dates', () => {
       expect(() => parseMemberExcelRows([])).toThrow(/header row/);
-      const result = parseMemberExcelRows([
-        ['firstName', 'lastName', 'dateOfBirth'],
-        ['Invalid', 'Date', 99_999_999],
+      const warning = parseMemberExcelRows([
+        ['NAME', 'DATE OF BIRTH'],
+        ['Ada Lovelace', 'Not provided'],
       ]);
-      expect(result.rows).toHaveLength(0);
-      expect(result.errors[0]).toMatch(/valid YYYY-MM-DD/);
+      expect(warning.rows).toHaveLength(1);
+      expect(warning.rows[0].dateOfBirth).toBe('');
+      expect(warning.warnings[0]).toMatch(/Row 2/);
+
+      const invalid = parseMemberExcelRows([
+        ['firstName', 'lastName', 'dateOfBirth'],
+        ['Invalid', 'Date', '31/02/2000'],
+      ]);
+      expect(invalid.rows).toHaveLength(0);
+      expect(invalid.errors[0]).toMatch(/valid YYYY-MM-DD/);
     });
   });
 
@@ -60,7 +72,7 @@ describe('parseMemberCsv', () => {
     const result = parseMemberCsv('firstName,lastName,status\nAda,Lovelace,unknown\n,NoName,member\n');
     expect(result.rows).toHaveLength(0);
     expect(result.errors).toHaveLength(2);
-    expect(() => parseMemberCsv('name,phone\nAda,123\n')).toThrow(/headers must include/);
+    expect(() => parseMemberCsv('phone,email\n123,ada@example.com\n')).toThrow(/headers must include/);
     const invalidDate = parseMemberCsv('firstName,lastName,dateOfBirth\nAda,Lovelace,1815-02-31\n');
     expect(invalidDate.rows).toHaveLength(0);
     expect(invalidDate.errors[0]).toMatch(/valid YYYY-MM-DD/);

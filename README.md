@@ -299,8 +299,11 @@ Unblocks every other module that needs to reference a person:
   `pages/MemberDetail.jsx` (detail view + inline status change).
 - Member records include date of birth, address, and occupation.
   The Members page can import up to 500 CSV or Excel `.xlsx` rows for a selected branch;
-  required headers are `firstName,lastName`, with optional `phone,email,status,dateOfBirth,address,occupation`.
-  Dates use `YYYY-MM-DD`. Existing rows with a matching email, or a
+  required headers are `firstName,lastName` or full `NAME`; the Excel workbook also accepts `PHONE NUMBER` and `PROFESSION`.
+  Optional fields include `email,status,dateOfBirth,address,occupation`.
+  CSV dates use `YYYY-MM-DD`; Excel dates accept `YYYY-MM-DD` or `D/M/YYYY`.
+  Unrecognized Excel birth-date text is imported as blank and reported as a warning.
+  Existing rows with a matching email, or a
   matching phone when no email is provided, are skipped and reported.
 - Finalizing attendance creates or reopens a Call Centre follow-up for
   every absent member or visitor. Draft and unmarked attendance do not
