@@ -1,4 +1,4 @@
-const ORIGIN_HOST = 'dominion-city-uwfi.netlify.app';
+const ORIGIN_HOST = 'dominion-city-sewv.netlify.app';
 
 export default {
   fetch(request) {
