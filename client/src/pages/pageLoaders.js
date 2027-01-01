@@ -15,6 +15,8 @@ export const pageLoaders = {
   departmentDetail: () => import('./DepartmentDetail'),
   attendance: () => import('./Attendance'),
   admin: () => import('./Admin'),
+  visitors: () => import('./Visitors'),
+  visitorIntake: () => import('./VisitorIntake'),
 };
 
 const routeLoaders = {
@@ -30,9 +32,11 @@ const routeLoaders = {
   '/departments/new': pageLoaders.createDepartment,
   '/checkin': pageLoaders.attendance,
   '/admin': pageLoaders.admin,
+  '/visitors': pageLoaders.visitors,
 };
 
 const parameterizedRoutes = [
+  [/^\/visit\/[^/]+$/, pageLoaders.visitorIntake],
   [/^\/members\/[^/]+$/, pageLoaders.memberDetail],
   [/^\/welfare\/[^/]+$/, pageLoaders.welfareCaseDetail],
   [/^\/events\/[^/]+$/, pageLoaders.eventDetail],

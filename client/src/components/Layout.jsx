@@ -18,6 +18,7 @@ const NAV = [
   { to: '/branches', label: 'Branches', icon: 'branches' },
   { to: '/members', label: 'Members', icon: 'members' },
   { to: '/call-center', label: 'Call Centre', icon: 'phone' },
+  { to: '/visitors', label: 'Visitors', icon: 'members', visitorAdminOnly: true },
   { to: '/checkin', label: 'Attendance', icon: 'attendance' },
   { to: '/events', label: 'Events', icon: 'events' },
   { to: '/departments', label: 'Departments', icon: 'departments' },
@@ -31,6 +32,7 @@ const PAGE_TITLES = {
   '/branches': 'Branches & fellowships',
   '/members': 'Members',
   '/call-center': 'Call Centre',
+  '/visitors': 'Visitor registrations',
   '/checkin': 'Attendance',
   '/events': 'Events',
   '/departments': 'Departments',
@@ -46,6 +48,7 @@ const ROUTE_PREFETCH_URLS = {
   '/branches': ['/api/branches', '/api/territories'],
   '/members': ['/api/members', '/api/branches'],
   '/call-center': ['/api/call-center', '/api/members', '/api/branches', '/api/departments'],
+  '/visitors': ['/api/visitor-registrations?status=pending', '/api/branches'],
   '/checkin': ['/api/members', '/api/branches', '/api/departments'],
   '/events': ['/api/events'],
   '/departments': ['/api/departments', '/api/members'],
@@ -98,7 +101,10 @@ export default function Layout() {
     .find((path) => path === '/' ? location.pathname === '/' : location.pathname.startsWith(path));
   const pageTitle = PAGE_TITLES[activePage] || 'Church management';
   const isAdmin = ['national_admin', 'branch_admin'].includes(user?.role);
-  const visibleNav = NAV.filter((item) => !item.adminOnly || isAdmin);
+  const visibleNav = NAV.filter((item) =>
+    (!item.adminOnly || isAdmin) &&
+    (!item.visitorAdminOnly || ['national_admin', 'branch_admin'].includes(user?.role))
+  );
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   useEffect(() => {

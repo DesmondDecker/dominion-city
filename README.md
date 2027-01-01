@@ -87,6 +87,18 @@ attendance rows and member profiles link directly to scheduling. Member
 profiles also show the available call history; selecting “Call again”
 requires a next follow-up date.
 
+## Visitor registration
+
+Administrators can open **Visitors** to choose an active branch, print or
+share its QR code, and review submitted visitor cards. The public form asks
+for a name, a phone number or email, a preferred contact method, and explicit
+consent to follow up about the visit. Submissions remain pending and are
+visible only to national and branch administrators with access to that branch.
+Approving a card creates a visitor member and makes it available in the Call
+Centre follow-up queue; declining it does not create a member. Repeated form
+submissions are deduplicated and public intake is rate-limited per client IP.
+The form does not send WhatsApp, SMS, or email messages automatically.
+
 ## Daily workflow shortcuts
 
 The overview presents attendance, priority follow-ups, people search, and

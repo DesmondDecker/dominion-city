@@ -10,6 +10,8 @@ const MemberSchema = new mongoose.Schema(
     lastName: { type: String, required: true },
     phone: String,
     email: String,
+    visitorContactPreference: { type: String, enum: ['phone', 'whatsapp', 'email'], default: null },
+    visitorContactConsentAt: Date,
     dateOfBirth: Date,
     address: String,
     occupation: String,

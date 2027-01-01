@@ -1,7 +1,13 @@
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_STALE_MS = 10 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 100;
-const EXCLUDED_ENDPOINTS = new Set(['auth-login', 'bootstrap', 'health', 'performance-metrics']);
+const EXCLUDED_ENDPOINTS = new Set([
+  'auth-login',
+  'bootstrap',
+  'health',
+  'performance-metrics',
+  'visitor-registrations',
+]);
 const responseCache = new Map();
 const inFlightRequests = new Map();
 const originalFetchKey = Symbol.for('dominion.apiCache.originalFetch');

@@ -28,6 +28,8 @@ const CreateDepartment = lazy(pageLoaders.createDepartment);
 const DepartmentDetail = lazy(pageLoaders.departmentDetail);
 const Attendance = lazy(pageLoaders.attendance);
 const Admin = lazy(pageLoaders.admin);
+const Visitors = lazy(pageLoaders.visitors);
+const VisitorIntake = lazy(pageLoaders.visitorIntake);
 let initialNavigationPending = true;
 
 function LoadPage({ page: Page }) {
@@ -77,6 +79,7 @@ export default function App() {
           <Route path="/login" element={<LoadPage page={Login} />} />
           <Route path="/setup" element={<LoadPage page={Setup} />} />
           <Route path="/accept-invite" element={<LoadPage page={AcceptInvite} />} />
+          <Route path="/visit/:branchId" element={<LoadPage page={VisitorIntake} />} />
           <Route element={<RequireAuth />}>
             <Route element={<Layout />}>
               <Route path="/" element={<LoadPage page={Overview} />} />
@@ -96,6 +99,7 @@ export default function App() {
               <Route path="/developer" element={<LoadPage page={Developer} />} />
               <Route path="/checkin" element={<LoadPage page={Attendance} />} />
               <Route path="/admin" element={<LoadPage page={Admin} />} />
+              <Route path="/visitors" element={<LoadPage page={Visitors} />} />
               {/* Not built yet — placeholder instead of a blank page */}
               <Route path="/giving" element={<Navigate to="/" replace />} />
               <Route path="/pastoral-care" element={<Navigate to="/" replace />} />

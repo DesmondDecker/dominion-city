@@ -70,6 +70,21 @@ describe('authenticated API response cache', () => {
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 
+  test('does not retain visitor contact details in the in-memory API cache', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('[]', { status: 200 }));
+    window.fetch = fetchMock;
+    restoreCache = installApiResponseCache();
+
+    await fetch('/api/visitor-registrations?status=pending', {
+      headers: { Authorization: 'Bearer test' },
+    });
+    await fetch('/api/visitor-registrations?status=pending', {
+      headers: { Authorization: 'Bearer test' },
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   test('performance telemetry does not invalidate cached application reads', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response('{"version":1}', { status: 200 }))

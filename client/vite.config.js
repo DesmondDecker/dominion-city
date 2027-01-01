@@ -35,7 +35,9 @@ export default defineConfig({
         runtimeCaching: [
           {
             urlPattern: ({ url, request }) =>
-              url.pathname.startsWith('/api/') && request.method === 'GET',
+              url.pathname.startsWith('/api/') &&
+              url.pathname !== '/api/visitor-registrations' &&
+              request.method === 'GET',
             // Fresh data first, so a saved change never reappears as the old value.
             handler: 'NetworkFirst',
             options: { cacheName: 'api-get-cache', networkTimeoutSeconds: 4 },
